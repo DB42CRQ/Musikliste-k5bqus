@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Musikliste">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101317" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<title>Musikliste</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="bar">
+    <h1>Musikliste</h1>
+    <div class="seg seg-view" role="tablist" aria-label="Ansicht">
+      <button type="button" data-view="songs" aria-pressed="true">Songs</button>
+      <button type="button" data-view="artists" aria-pressed="false">Interpreten</button>
+    </div>
+  </div>
+  <div id="stand" class="stand" aria-live="polite">Liste wird geladen …</div>
+  <div class="searchwrap">
+    <input id="q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off"
+           autocorrect="off" autocapitalize="off" spellcheck="false"
+           placeholder="Suchen: Song, Interpret, Album" aria-label="Suchen">
+    <button type="button" id="qclear" class="qclear" aria-label="Suchtext löschen" hidden>✕</button>
+  </div>
+  <div class="seg seg-scope" role="group" aria-label="Suchbereich">
+    <button type="button" data-scope="all" aria-pressed="true">Alles</button>
+    <button type="button" data-scope="song" aria-pressed="false">Songtitel</button>
+    <button type="button" data-scope="artist" aria-pressed="false">Interpret</button>
+    <button type="button" data-scope="album" aria-pressed="false">Album</button>
+  </div>
+  <div class="tools">
+    <button type="button" id="filterbtn" class="btn" aria-expanded="false" aria-controls="filters">Filter <span id="fcount"></span></button>
+    <button type="button" id="reset" class="btn btn-reset" hidden>Zurücksetzen</button>
+    <span id="count" class="count" aria-live="polite"></span>
+  </div>
+  <div id="filters" class="filters" hidden>
+    <div class="frow">
+      <div class="flabel">Sortieren</div>
+      <div class="seg seg-sort" role="group" aria-label="Sortieren">
+        <button type="button" data-sort="song" aria-pressed="true">Songtitel</button>
+        <button type="button" data-sort="artist" aria-pressed="false">Interpret</button>
+        <button type="button" data-sort="year" aria-pressed="false">Jahr</button>
+      </div>
+    </div>
+    <div class="frow">
+      <div class="flabel">Anfangsbuchstabe von</div>
+      <div class="seg seg-letterby" role="group" aria-label="Anfangsbuchstabe bezieht sich auf">
+        <button type="button" data-letterby="song" aria-pressed="true">Songtitel</button>
+        <button type="button" data-letterby="artist" aria-pressed="false">Interpret</button>
+      </div>
+      <div id="letters" class="letters" role="group" aria-label="Anfangsbuchstabe"></div>
+    </div>
+    <div class="frow">
+      <div class="flabel">Jahrzehnt</div>
+      <div id="decades" class="chips" role="group" aria-label="Jahrzehnt"></div>
+    </div>
+    <div class="frow">
+      <div class="flabel">Jahr von–bis</div>
+      <div class="years">
+        <input id="yfrom" type="number" inputmode="numeric" min="1900" max="2100" placeholder="von" aria-label="Jahr von">
+        <span>–</span>
+        <input id="yto" type="number" inputmode="numeric" min="1900" max="2100" placeholder="bis" aria-label="Jahr bis">
+      </div>
+    </div>
+  </div>
+  <div id="subhead" class="subhead" hidden>
+    <button type="button" id="back" class="btn btn-back" aria-label="Zurück">‹ Zurück</button>
+    <div id="subtitle" class="subtitle"></div>
+  </div>
+</header>
+
+<main>
+  <div id="empty" class="empty" hidden></div>
+  <div id="list" class="vlist" role="list"></div>
+  <div id="artists" class="vlist" role="list" hidden></div>
+  <div id="sub" class="vlist" role="list" hidden></div>
+</main>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<div id="detail" class="overlay" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="d-song">
+    <div class="d-label">Songtitel</div>
+    <div id="d-song" class="d-song"></div>
+    <div class="d-label">Interpret</div>
+    <div id="d-artist" class="d-val"></div>
+    <div class="d-label">Album</div>
+    <div id="d-album" class="d-val"></div>
+    <div class="d-label">Jahr</div>
+    <div id="d-year" class="d-val"></div>
+    <div class="d-buttons">
+      <button type="button" id="d-more" class="btn btn-primary">Mehr von diesem Interpreten</button>
+      <button type="button" id="d-albumbtn" class="btn btn-primary">Ganzes Album</button>
+      <button type="button" id="d-close" class="btn">Schließen</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

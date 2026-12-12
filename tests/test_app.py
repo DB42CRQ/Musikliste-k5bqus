@@ -1,0 +1,510 @@
+#!/usr/bin/env python3
+"""Abnahmetests der App mit Playwright (Chromium, 390x844, deviceScaleFactor 3, iPhone-User-Agent).
+Aufruf (aus dem Repository-Ordner, nach test_pipeline.py):
+  python tests/test_app.py --data-a /tmp/mltest/pdf --csv Musikliste_Testdatei.csv --work /tmp/mlapp --shots tests/screenshots
+Optional: --chrome /usr/bin/google-chrome (sonst Playwright-Chromium)."""
+import argparse, asyncio, csv, json, os, random, re, shutil, socket, subprocess, sys, threading, time, unicodedata
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from playwright.async_api import async_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
+      "(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1")
+RESULTS = []
+
+
+def check(name, ok, detail=""):
+    RESULTS.append({"test": name, "ok": bool(ok), "detail": str(detail)})
+    print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}", flush=True)
+
+
+# ------------------------------------------------------------------ unabhaengige Referenz-Suche (Python)
+SPECIAL = {"ß": "ss", "ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i"}
+
+
+def pnorm(s):
+    s = unicodedata.normalize("NFD", s.lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = "".join(SPECIAL.get(c, c) for c in s)
+    s = re.sub(r"['’‘`´ʼ.]", "", s)
+    s = re.sub(r"[^\w]|_", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def pidx(s):
+    n = pnorm(s)
+    if re.search("[äöüÄÖÜ]", s):
+        alt = pnorm(s.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("Ä", "Ae").replace("Ö", "Oe").replace("Ü", "Ue"))
+        if alt != n:
+            n += " \x01 " + alt
+    return n
+
+
+class Ref:
+    def __init__(self, d):
+        self.d = d
+        self.rows = [(r[0], d["artists"][r[1]], d["albums"][r[2]], r[3]) for r in d["rows"]]
+        self.n = [(pidx(s), pidx(a), pidx(b)) for s, a, b, _ in self.rows]
+
+    def count(self, q, scope="all", yr=None):
+        w = pnorm(q).split()
+        c = 0
+        for (s, a, b), r in zip(self.n, self.rows):
+            f = {"all": s + " \x02 " + a + " \x02 " + b, "song": s, "artist": a, "album": b}[scope]
+            if all(x in f for x in w) and (yr is None or (r[3] and yr[0] <= r[3] <= yr[1])):
+                c += 1
+        return c
+
+
+# ------------------------------------------------------------------ Testserver
+class State:
+    root = ""
+    current = "A"      # welche Datenversion ausgeliefert wird
+    abort = False      # data.json mitten im Download abbrechen
+
+
+def make_handler():
+    class H(SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=State.root, **k)
+
+        def log_message(self, *a):
+            pass
+
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-cache")
+            super().end_headers()
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            if path in ("/data.json", "/version.json"):
+                f = os.path.join(State.root, "_versions", State.current, path[1:])
+                body = open(f, "rb").read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if State.abort and path == "/data.json":
+                    self.wfile.write(body[: len(body) // 2]); self.wfile.flush()
+                    self.close_connection = True
+                    try:
+                        self.connection.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+                    return
+                self.wfile.write(body)
+                return
+            return super().do_GET()
+    return H
+
+
+def serve(root):
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+    State.root = root
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler())
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, port
+
+
+def build_version(src_csv, out_dir, extra_rows=0, stand="2025-10-23"):
+    os.makedirs(out_dir, exist_ok=True)
+    tmp = out_dir + "_src.csv"
+    rows = list(csv.reader(open(src_csv, encoding="utf-8-sig"), delimiter=";"))
+    for k in range(extra_rows):
+        rows.append([f"Zzz Neuer Testsong {k + 1}", "Neumann,Nora", "Version B Album", "2026"])
+    with open(tmp, "w", encoding="utf-8-sig", newline="") as f:
+        csv.writer(f, delimiter=";").writerows(rows)
+    p = subprocess.run([sys.executable, os.path.join(REPO, "tools", "build_data.py"), "--csv", tmp, "--stand", stand,
+                        "--out", out_dir, "--report", out_dir + "_report.md"], capture_output=True, text=True)
+    assert p.returncode == 0, p.stdout + p.stderr
+
+
+def synth_70k(d, n=70000, seed=1):
+    rnd = random.Random(seed)
+    rows = []
+    base = d["rows"]
+    while len(rows) < n:
+        r = rnd.choice(base)
+        suffix = rnd.choice(["", "", " (live)", " (Remastered)", " (Demo)", f" Teil {rnd.randint(2, 9)}"])
+        rows.append([r[0] + suffix, r[1], r[2], r[3]])
+    rows.sort(key=lambda r: r[0].lower())
+    return {"version": "synth70k0001", "datenstand": "2025-10-23", "stand": "23.10.2025", "zeilen": n,
+            "artists": d["artists"], "albums": d["albums"], "rows": rows}
+
+
+# ------------------------------------------------------------------ Tests
+async def main_async(a):
+    W = a.work
+    shutil.rmtree(W, ignore_errors=True)
+    os.makedirs(a.shots, exist_ok=True)
+    root = os.path.join(W, "www")
+    subprocess.run([sys.executable, os.path.join(REPO, "tools", "prepare_site.py"), os.path.join(REPO, "site"), root, "test"], check=True,
+                   capture_output=True)
+    os.makedirs(os.path.join(root, "_versions", "A"))
+    for f in ("data.json", "version.json"):
+        shutil.copy(os.path.join(a.data_a, f), os.path.join(root, "_versions", "A", f))
+    build_version(a.csv, os.path.join(root, "_versions", "B"), extra_rows=3, stand="2026-01-15")
+    d70 = synth_70k(json.load(open(os.path.join(a.data_a, "data.json"))))
+    os.makedirs(os.path.join(root, "_versions", "P"))
+    json.dump(d70, open(os.path.join(root, "_versions", "P", "data.json"), "w"), ensure_ascii=False, separators=(",", ":"))
+    json.dump({"version": d70["version"], "stand": d70["stand"], "zeilen": d70["zeilen"]}, open(os.path.join(root, "_versions", "P", "version.json"), "w"))
+    A = json.load(open(os.path.join(a.data_a, "data.json")))
+    ref = Ref(A)
+    httpd, port = serve(root)
+    url = f"http://127.0.0.1:{port}/"
+
+    async with async_playwright() as p:
+        launch = {"args": ["--no-sandbox"]}
+        if a.chrome:
+            launch["executable_path"] = a.chrome
+        browser = await p.chromium.launch(**launch)
+
+        async def new_ctx(scheme="light", width=390, height=844):
+            return await browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=3,
+                                             user_agent=UA, is_mobile=True, has_touch=True, color_scheme=scheme,
+                                             service_workers="allow", locale="de-DE")
+
+        errors = []
+
+        async def open_page(ctx):
+            pg = await ctx.new_page()
+            pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+            await pg.goto(url)
+            await pg.wait_for_function("window.__ready === true")
+            await pg.wait_for_function("window.__updateChecked === true")
+            return pg
+
+        async def search(pg, q, scope="all"):
+            await pg.click(f'.seg-scope button[data-scope="{scope}"]')
+            await pg.fill("#q", q)
+            await pg.wait_for_timeout(200)
+            txt = await pg.text_content("#count")
+            m = re.match(r"([\d.]+)", txt.strip())
+            return int(m.group(1).replace(".", "")) if m else -1
+
+        async def visible_texts(pg, sel=".row .song"):
+            return await pg.eval_on_selector_all(f"#list:not([hidden]) {sel}, #sub:not([hidden]) {sel}, #artists:not([hidden]) {sel}", "els => els.map(e => e.textContent)")
+
+        async def all_result_rows(pg):
+            return await pg.evaluate("""() => { const out=[]; for (const b of document.querySelectorAll('#list .row')) out.push(b.textContent); return out; }""")
+
+        async def reset(pg):
+            if await pg.is_visible("#reset"):
+                await pg.click("#reset")
+            await pg.wait_for_timeout(120)
+
+        # ---------- Datenintegritaet in der App
+        State.current = "A"
+        ctx = await new_ctx()
+        pg = await open_page(ctx)
+        stand = await pg.text_content("#stand")
+        n_app = await pg.evaluate("window.__ml.N")
+        check("App: Zeilenzahl = data.json (5.700)", n_app == len(A["rows"]) == 5700, f"App {n_app}, data.json {len(A['rows'])}; Kopfzeile: '{stand}'")
+        check("App: Kopfzeile 'Liste vom 23.10.2025 · 5.700 Songs'", stand.strip() == "Liste vom 23.10.2025 · 5.700 Songs", stand)
+        cnt = await pg.text_content("#count")
+        check("Leeres Suchfeld: komplette Liste mit Gesamtzahl", "5.700" in cnt and "gesamt" in cnt, cnt)
+        # Normalisierung JS = Python fuer alle Texte
+        mism = await pg.evaluate("""(rows) => { let bad=[]; for (const [s, n] of rows) { if (window.__ml.normIdx(s) !== n) bad.push([s, window.__ml.normIdx(s), n]); } return bad.slice(0,5); }""",
+                                 [[s, pidx(s)] for s in set([r[0] for r in ref.rows] + A["artists"] + A["albums"])])
+        check("Normalisierung: App und unabhängige Python-Referenz identisch für alle Texte", not mism, mism or "alle gleich")
+
+        # ---------- Suche: >= 10 echte Beispiele
+        cases = [
+            ("Interpret", "hornsby", "all"),
+            ("Titelwort", "gospel", "all"),
+            ("Teilwort mitten im Wort", "ounta", "all"),
+            ("zwei Wörter vertauscht (bruce hornsby)", "bruce hornsby", "all"),
+            ("zwei Wörter (hornsby bruce)", "hornsby bruce", "all"),
+            ("Apostroph weggelassen (gunners dream)", "gunners dream", "all"),
+            ("Punkte weggelassen (rem)", "rem", "artist"),
+            ("Akzent (beyonce → Beyoncé)", "beyonce", "all"),
+            ("Akzent (cafe → Café)", "cafe", "all"),
+            ("Umlaut ü als u (muller)", "muller", "all"),
+            ("Umlaut ü als ue (mueller)", "mueller", "all"),
+            ("Umlaut ü direkt (müller)", "müller", "all"),
+            ("Umlaut Ä als ae (aerzte)", "aerzte", "artist"),
+            ("Ø → o (oresund)", "oresund", "all"),
+            ("Akzent (sinead)", "sinead", "artist"),
+            ("Sonderzeichen (smilers)", "smilers", "all"),
+            ("Anführungszeichen (moon)", "moon", "song"),
+            ("Suchbereich Album (live)", "live", "album"),
+            ("great divide", "great divide", "all"),
+        ]
+        for label, q, scope in cases:
+            exp = ref.count(q, scope)
+            got = await search(pg, q, scope)
+            check(f"Suche: {label}: '{q}' [{scope}]", got == exp and exp > 0, f"erwartet {exp}, App {got}")
+        await reset(pg)
+        # Spezielle Abnahmen
+        c1 = await search(pg, "hornsby bruce"); r1 = await all_result_rows(pg)
+        c2 = await search(pg, "bruce hornsby"); r2 = await all_result_rows(pg)
+        check("'hornsby bruce' und 'bruce hornsby' identisch, ≥ 3 Zeilen inkl. 'The Good Life (live)'",
+              r1 == r2 and c1 >= 3 and any("The Good Life (live)" in r for r in r1), f"{c1} Zeilen")
+        await search(pg, "gunners dream"); rows = await all_result_rows(pg)
+        check("'gunners dream' findet Pink Floyd und Waters, Roger", any("Pink Floyd" in r for r in rows) and any("Waters, Roger" in r for r in rows), rows)
+        await search(pg, "rem"); rows = await all_result_rows(pg)
+        check("'rem' findet 'The Great Beyond' und 'The great beyond' von R.E.M.",
+              any(r.startswith("The Great BeyondR.E.M.") for r in rows) and any(r.startswith("The great beyondR.E.M.") for r in rows), f"{len(rows)} Zeilen")
+        n_gd = await search(pg, "great divide")
+        await pg.click("#filterbtn")
+        await pg.fill("#yfrom", "2019"); await pg.fill("#yto", "2019"); await pg.wait_for_timeout(500)
+        rows = await all_result_rows(pg)
+        check("'great divide' ≥ 5; mit Jahr 2019–2019 genau die 2 Zeilen von Nelson, Willie",
+              n_gd >= 5 and len(rows) == 2 and all("Nelson, Willie" in r and "The late great Willie - pure stuff" in r for r in rows)
+              and not any("Wynn" in r or "Young" in r for r in rows), f"ohne Filter {n_gd}, mit Filter {rows}")
+        # Hervorhebung bei entfernten Apostrophen und Punkten
+        await reset(pg)
+        await search(pg, "gunners")
+        mk = await pg.eval_on_selector_all("#list mark", "e => e.map(x => x.textContent)")
+        await search(pg, "rem", "artist")
+        mk2 = await pg.eval_on_selector_all("#list mark", "e => e.map(x => x.textContent)")
+        check("Hervorhebung korrekt trotz Apostroph/Punkten ('Gunner's', 'R.E.M')", "Gunner's" in mk and any(m.startswith("R.E.M") for m in mk2), f"{mk[:2]} {mk2[:2]}")
+        await search(pg, "waters", "artist"); rows = await all_result_rows(pg)
+        n_song = await search(pg, "waters", "song")
+        check("Suchbereich 'Interpret' + 'waters' findet 'The Gunner's Dream'; 'Songtitel' + 'waters' nicht",
+              any(r.startswith("The Gunner's Dream") for r in rows) and n_song == ref.count("waters", "song"),
+              f"Interpret: {len(rows)} Zeilen, Songtitel: {n_song} (erwartet {ref.count('waters', 'song')})")
+        await reset(pg)
+        # Sortierung
+        await search(pg, "")
+        await pg.click('.seg-sort button[data-sort="artist"]'); await pg.wait_for_timeout(150)
+        await pg.fill("#q", "waterboys"); await pg.wait_for_timeout(200)
+        order = await pg.evaluate("""() => { const S=window.__ml; return null; }""")
+        await pg.fill("#q", ""); await pg.wait_for_timeout(200)
+        art_order = await pg.evaluate("""() => [...document.querySelectorAll('#list .row .sub')].map(e => e.textContent.split(' · ')[0])""")
+        # Lage von "The Waterboys": zwischen Interpreten mit W
+        firsts = [pnorm(re.sub(r'^The ', '', x))[:1] for x in art_order]
+        check("Sortierung Interpret: erster Block alphabetisch (führendes 'The' ignoriert)", firsts == sorted(firsts), firsts[:12])
+        pos = await pg.evaluate("""() => { const all=[]; return 0; }""")
+        await reset(pg)
+
+        # ---------- Filter
+        await search(pg, "")
+        await pg.click('.seg-letterby button[data-letterby="artist"]')
+        await pg.click('#letters button[data-letter="7"]'); await pg.wait_for_timeout(200)
+        cnt_h = await pg.text_content("#count")
+        subs = await pg.evaluate("""() => [...document.querySelectorAll('#list .row .sub')].map(e => e.textContent)""")
+        exp_h = sum(1 for r in ref.rows if re.sub(r"^the\s+", "", r[1], flags=re.I)[:1].upper() == "H")
+        hb = await pg.evaluate("""() => { const S = window.__ml; return 0; }""")
+        await pg.fill("#q", "hornsby"); await pg.wait_for_timeout(200)
+        n_hh = int(re.match(r"[\d.]+", (await pg.text_content("#count")).strip()).group(0).replace(".", ""))
+        check("Buchstabe H + Schalter Interpret enthält Hornsby, Bruce (Trefferzahl stimmt)", cnt_h.startswith(f"{exp_h:,}".replace(",", ".")) and n_hh == ref.count("hornsby"),
+              f"H: {cnt_h} (erwartet {exp_h}); H + 'hornsby': {n_hh}")
+        await pg.screenshot(path=os.path.join(a.shots, "filter_buchstabe_H_interpret.png"))
+        await pg.fill("#q", ""); await pg.wait_for_timeout(150)
+        await pg.click('.seg-letterby button[data-letterby="song"]')
+        await pg.click('#letters button[data-letter="19"]'); await pg.wait_for_timeout(200)
+        cnt_t = int(re.match(r"[\d.]+", (await pg.text_content("#count")).strip()).group(0).replace(".", ""))
+        the_all = sum(1 for r in ref.rows if r[0].lower().startswith("the "))
+        exp_t = sum(1 for r in ref.rows if (re.search(r"\w", r[0]) and pnorm(re.search(r"\w", r[0]).group(0))[:1] == "t"))
+        check("Buchstabe T + Schalter Songtitel enthält alle 'The …'-Songs", cnt_t == exp_t and cnt_t >= the_all, f"T: {cnt_t} (erwartet {exp_t}, davon 'The …': {the_all})")
+        await pg.click('#letters button[data-letter="19"]'); await pg.wait_for_timeout(150)
+        check("Erneutes Antippen hebt den Buchstaben auf", "5.700" in await pg.text_content("#count"))
+        await pg.click('#decades button[data-decade="1970"]'); await pg.wait_for_timeout(150)
+        c70 = int(re.match(r"[\d.]+", (await pg.text_content("#count")).strip()).group(0).replace(".", ""))
+        await pg.click('#decades button[data-decade="1980"]'); await pg.wait_for_timeout(150)
+        c7080 = int(re.match(r"[\d.]+", (await pg.text_content("#count")).strip()).group(0).replace(".", ""))
+        e70 = sum(1 for r in ref.rows if 1970 <= r[3] <= 1979); e80 = sum(1 for r in ref.rows if 1980 <= r[3] <= 1989)
+        check("Jahrzehnt 70er; 70er + 80er kombinierbar", c70 == e70 and c7080 == e70 + e80, f"70er {c70}/{e70}, 70er+80er {c7080}/{e70 + e80}")
+        await pg.screenshot(path=os.path.join(a.shots, "filter_jahrzehnte.png"))
+        await reset(pg)
+        await pg.click("#filterbtn") if not await pg.is_visible("#filters") else None
+        await pg.fill("#yfrom", "1990"); await pg.fill("#yto", "1999"); await pg.wait_for_timeout(500)
+        cy = int(re.match(r"[\d.]+", (await pg.text_content("#count")).strip()).group(0).replace(".", ""))
+        ey = sum(1 for r in ref.rows if 1990 <= r[3] <= 1999)
+        await pg.fill("#q", "live"); await pg.wait_for_timeout(250)
+        cyl = int(re.match(r"[\d.]+", (await pg.text_content("#count")).strip()).group(0).replace(".", ""))
+        eyl = ref.count("live", "all", (1990, 1999))
+        check("Jahr von–bis 1990–1999, kombiniert mit Suchtext 'live'", cy == ey and cyl == eyl, f"1990–1999: {cy}/{ey}; + 'live': {cyl}/{eyl}")
+        no_year_hidden = ref.count("", "all") - sum(1 for r in ref.rows if r[3] == 0)
+        await pg.fill("#q", ""); await pg.fill("#yfrom", "1900"); await pg.fill("#yto", "2100"); await pg.wait_for_timeout(500)
+        cny = int(re.match(r"[\d.]+", (await pg.text_content("#count")).strip()).group(0).replace(".", ""))
+        check("Songs ohne Jahr nur ohne Jahresfilter sichtbar", cny == no_year_hidden, f"mit Filter 1900–2100: {cny}, erwartet {no_year_hidden} (5.700 − {5700 - no_year_hidden} ohne Jahr)")
+        vis = await pg.is_visible("#reset")
+        await pg.click("#reset"); await pg.wait_for_timeout(200)
+        after = await pg.text_content("#count")
+        check("Zurücksetzen: Knopf sichtbar, danach wieder alle Songs und Knopf weg", vis and "5.700" in after and not await pg.is_visible("#reset"), after)
+        # leeres Ergebnis + Tippfehler
+        await search(pg, "hornsbx")
+        empty = await pg.text_content("#empty")
+        check("Leeres Ergebnis: 'Nichts gefunden. Tipp: weniger Wörter eingeben.' + 'Meintest du: hornsby?'",
+              "Nichts gefunden. Tipp: weniger Wörter eingeben." in empty and "Meintest du: hornsby?" in empty, empty)
+        await pg.click("#sugg"); await pg.wait_for_timeout(200)
+        check("'Meintest du' übernimmt den Vorschlag", (await pg.input_value("#q")) == "hornsby" and ref.count("hornsby") == int((await pg.text_content("#count")).split()[0]))
+        # Zustand bleibt bei Detailkarte erhalten
+        await reset(pg)
+        await search(pg, "great")
+        await pg.click('#filterbtn') if not await pg.is_visible("#filters") else None
+        await pg.click('#decades button[data-decade="2000"]'); await pg.wait_for_timeout(150)
+        before = await pg.text_content("#count")
+        await pg.click("#list .row >> nth=0"); await pg.wait_for_timeout(150)
+        det = await pg.is_visible("#detail")
+        await pg.click("#d-close"); await pg.wait_for_timeout(150)
+        check("Detailkarte öffnen und schließen: Suchtext und Filter bleiben", det and before == await pg.text_content("#count") and await pg.input_value("#q") == "great", before)
+        # Mehr von diesem Interpreten / Ganzes Album
+        await reset(pg)
+        await search(pg, "gunners dream")
+        await pg.click("#list .row >> nth=1"); await pg.wait_for_timeout(100)
+        await pg.click("#d-more"); await pg.wait_for_timeout(250)
+        sub_t = await pg.text_content("#subtitle"); sub_c = await pg.text_content("#count")
+        exp_w = sum(1 for r in ref.rows if r[1] == "Waters,Roger")
+        check("'Mehr von diesem Interpreten' zeigt alle Songs von Waters, Roger", sub_t == "Waters, Roger" and sub_c.startswith(str(exp_w)), f"{sub_t}: {sub_c} (erwartet {exp_w})")
+        await pg.click("#back"); await pg.wait_for_timeout(250)
+        back_ok = await pg.is_visible("#list") and await pg.input_value("#q") == "gunners dream"
+        check("Zurück-Pfeil führt zurück zur Trefferliste, Suche bleibt erhalten", back_ok)
+        await pg.click('.seg-view button[data-view="artists"]'); await pg.fill("#q", "waters"); await pg.wait_for_timeout(250)
+        await pg.click("#artists .row >> nth=0"); await pg.wait_for_timeout(200)
+        await pg.click("#back"); await pg.wait_for_timeout(200)
+        check("Interpreten-Ansicht → Interpret antippen → Zurück: wieder Interpreten-Liste", await pg.is_visible("#artists") and not await pg.is_visible("#sub"))
+        await pg.click('.seg-view button[data-view="songs"]'); await pg.wait_for_timeout(150)
+        await search(pg, "gunners dream")
+        await pg.click("#list .row >> nth=0"); await pg.wait_for_timeout(100)
+        await pg.click("#d-albumbtn"); await pg.wait_for_timeout(250)
+        exp_alb = sum(1 for r in ref.rows if r[2] == "The final cut")
+        check("'Ganzes Album' zeigt alle Zeilen des Albums 'The final cut'", (await pg.text_content("#subtitle")) == "Album: The final cut" and (await pg.text_content("#count")).startswith(str(exp_alb)), await pg.text_content("#count"))
+        await pg.click("#back"); await pg.wait_for_timeout(250)
+        check("Zurück aus dem Album: Suche 'gunners dream' noch aktiv", await pg.input_value("#q") == "gunners dream" and await pg.is_visible("#list"))
+        # Interpreten-Ansicht
+        await reset(pg)
+        await pg.click('.seg-view button[data-view="artists"]'); await pg.wait_for_timeout(250)
+        ac = await pg.text_content("#count")
+        check("Interpreten-Ansicht: alle Interpreten mit Songanzahl", ac.startswith(f"{len(set(r[1] for r in ref.rows))}"), ac)
+        await pg.click('.seg-view button[data-view="songs"]')
+        await ctx.close()
+
+        # ---------- Screenshots hell und dunkel
+        for scheme in ("light", "dark"):
+            sfx = "hell" if scheme == "light" else "dunkel"
+            ctx = await new_ctx(scheme)
+            pg = await open_page(ctx)
+            await pg.screenshot(path=os.path.join(a.shots, f"01_hauptansicht_{sfx}.png"))
+            await pg.fill("#q", "great divide"); await pg.wait_for_timeout(300)
+            await pg.screenshot(path=os.path.join(a.shots, f"02_suche_treffer_{sfx}.png"))
+            await pg.fill("#q", ""); await pg.wait_for_timeout(150)
+            await pg.click("#filterbtn"); await pg.click('#decades button[data-decade="1990"]'); await pg.click('#letters button[data-letter="19"]')
+            await pg.wait_for_timeout(250)
+            await pg.screenshot(path=os.path.join(a.shots, f"03_filterbereich_{sfx}.png"))
+            await pg.click("#reset"); await pg.click("#filterbtn")
+            await pg.click('.seg-view button[data-view="artists"]'); await pg.wait_for_timeout(250)
+            await pg.screenshot(path=os.path.join(a.shots, f"04_interpreten_{sfx}.png"))
+            await pg.click("#artists .row >> nth=2"); await pg.wait_for_timeout(250)
+            await pg.screenshot(path=os.path.join(a.shots, f"05_interpret_songs_{sfx}.png"))
+            await pg.click("#back"); await pg.click('.seg-view button[data-view="songs"]'); await pg.wait_for_timeout(200)
+            await pg.fill("#q", "good life live"); await pg.wait_for_timeout(250)
+            await pg.click("#list .row >> nth=0"); await pg.wait_for_timeout(200)
+            await pg.screenshot(path=os.path.join(a.shots, f"06_detailkarte_{sfx}.png"))
+            await ctx.close()
+        check("Screenshots hell und dunkel erstellt (Hauptansicht, Suche, Filter, Interpreten, Detailkarte)", True, a.shots)
+
+        # ---------- Layout
+        lay = []
+        for w in (320, 375, 390, 430):
+            ctx = await new_ctx(width=w)
+            pg = await open_page(ctx)
+            await pg.click("#filterbtn"); await pg.fill("#q", "the"); await pg.wait_for_timeout(250)
+            m = await pg.evaluate("""() => ({sw: document.documentElement.scrollWidth, iw: window.innerWidth,
+                fs: Math.min(...[...document.querySelectorAll('input')].map(i => parseFloat(getComputedStyle(i).fontSize))),
+                tap: Math.min(...[...document.querySelectorAll('button')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect().height))})""")
+            lay.append((w, m))
+            if w == 320:
+                await pg.screenshot(path=os.path.join(a.shots, "07_breite_320.png"))
+            await ctx.close()
+        check("Layout: kein horizontaler Überlauf bei 320/375/390/430 px", all(m["sw"] <= m["iw"] for _, m in lay), [(w, m["sw"], m["iw"]) for w, m in lay])
+        check("Eingabefelder ≥ 16 px, Touch-Ziele ≥ 48 px", all(m["fs"] >= 16 and m["tap"] >= 47.5 for _, m in lay), [(w, m["fs"], round(m["tap"], 1)) for w, m in lay])
+
+        # ---------- Offline
+        ctx = await new_ctx()
+        pg = await open_page(ctx)
+        await pg.wait_for_function("navigator.serviceWorker && navigator.serviceWorker.controller !== null || (navigator.serviceWorker.ready.then(() => true))")
+        await pg.evaluate("navigator.serviceWorker.ready")
+        await pg.reload(); await pg.wait_for_function("window.__ready === true")
+        sw_ok = await pg.evaluate("!!navigator.serviceWorker.controller")
+        await ctx.set_offline(True)
+        await pg.reload(); await pg.wait_for_function("window.__ready === true", timeout=10000)
+        n_off = await search(pg, "hornsby bruce")
+        st_off = await pg.text_content("#stand")
+        check("Offline: Seite neu geladen ohne Netz, Suche funktioniert", sw_ok and n_off == ref.count("hornsby bruce") and "5.700" in st_off, f"Service Worker aktiv: {sw_ok}, Treffer {n_off}, '{st_off}'")
+        await pg.screenshot(path=os.path.join(a.shots, "08_offline_suche.png"))
+        await ctx.close()
+
+        # ---------- Aktualisierung A -> B, Abbruch, offline
+        State.current = "A"; State.abort = False
+        ctx = await new_ctx()
+        pg = await open_page(ctx)
+        vA = await pg.evaluate("JSON.parse(localStorage.getItem('musikliste-meta')).version")
+        State.current = "B"; State.abort = True
+        await pg.reload(); await pg.wait_for_function("window.__updateChecked === true")
+        await pg.wait_for_timeout(500)
+        stA = await pg.text_content("#stand"); nA = await search(pg, "neuer testsong")
+        check("Download bricht mittendrin ab: alte Liste bleibt aktiv, keine Fehlermeldung", "5.700" in stA and nA == 0 and not await pg.is_visible("#toast"), stA)
+        State.abort = False
+        await pg.fill("#q", ""); await pg.reload(); await pg.wait_for_function("window.__updateChecked === true")
+        await pg.wait_for_selector("#toast:not([hidden])", timeout=5000)
+        toast = await pg.text_content("#toast")
+        await pg.screenshot(path=os.path.join(a.shots, "09_banner_neue_liste.png"))
+        nB = await search(pg, "neuer testsong")
+        stB = await pg.text_content("#stand")
+        vB = await pg.evaluate("JSON.parse(localStorage.getItem('musikliste-meta')).version")
+        caches_ = await pg.evaluate("caches.keys()")
+        check("Neue Version B: Banner 'Neue Liste geladen · Stand 15.01.2026', Suche findet die 3 neuen Zeilen",
+              toast == "Neue Liste geladen · Stand 15.01.2026" and nB == 3 and "5.703" in stB and vA != vB,
+              f"Banner '{toast}', Kopf '{stB}', Treffer {nB}, version {vA} → {vB}")
+        check("Alte Daten-Caches werden gelöscht", sum(1 for k in caches_ if k.startswith("musikliste-daten-")) == 1, caches_)
+        await ctx.set_offline(True)
+        await pg.reload(); await pg.wait_for_function("window.__ready === true")
+        nOff = await search(pg, "neuer testsong")
+        check("Netz aus nach Update: App läuft mit gespeicherter Version B weiter", nOff == 3 and "5.703" in await pg.text_content("#stand"))
+        await ctx.close()
+
+        # ---------- Leistung: 70.000 synthetische Zeilen
+        State.current = "P"
+        perf = {}
+        for label, throttle in (("ohne Drosselung", 1), ("CPU 4× gedrosselt (≈ älteres iPhone)", 4)):
+            ctx = await new_ctx()
+            pg = await ctx.new_page()
+            cdp = await ctx.new_cdp_session(pg)
+            await cdp.send("Emulation.setCPUThrottlingRate", {"rate": throttle})
+            await pg.goto(url); await pg.wait_for_function("window.__ready === true", timeout=60000)
+            n = await pg.evaluate("window.__ml.N")
+            load = await pg.evaluate("window.__loadMs"); build = await pg.evaluate("window.__buildMs")
+            times = {}
+            for q in ("love", "the", "hornsby bruce", "great divide", "e", "zzzz", "gunners dream live"):
+                ms = await pg.evaluate("""(q) => { const S = window.__ml.S; S.q = q; let best = 1e9;
+                    for (let k = 0; k < 5; k++) { const t = performance.now(); window.__ml.search(); best = Math.min(best, performance.now() - t); }
+                    return best; }""", q)
+                times[q] = round(ms, 1)
+            await pg.evaluate("window.__ml.S.q = ''")
+            await pg.fill("#q", "great"); await pg.wait_for_timeout(300)
+            ui = await pg.evaluate("window.__lastSearchMs")
+            perf[label] = {"zeilen": n, "ladezeit_ms": round(load), "index_ms": round(build), "suche_ms": times, "max_ms": max(times.values())}
+            await ctx.close()
+        p1 = perf["ohne Drosselung"]; p4 = perf["CPU 4× gedrosselt (≈ älteres iPhone)"]
+        check("Leistung: Suche bei 70.000 Zeilen < 100 ms", p1["zeilen"] == 70000 and p1["max_ms"] < 100 and p4["max_ms"] < 100,
+              f"max {p1['max_ms']} ms (gedrosselt {p4['max_ms']} ms)")
+        check("Leistung: Ladezeit bei 70.000 Zeilen < 1,5 s", p1["ladezeit_ms"] < 1500, f"{p1['ladezeit_ms']} ms (gedrosselt {p4['ladezeit_ms']} ms)")
+        json.dump(perf, open(os.path.join(W, "perf.json"), "w"), ensure_ascii=False, indent=1)
+        errors[:] = [e for e in errors if "ERR_CONTENT_LENGTH_MISMATCH" not in e]  # absichtlicher Abbruch-Test
+        check("Keine JavaScript-Fehler in der Konsole (außer dem absichtlich abgebrochenen Download)", not errors, errors[:5])
+        await browser.close()
+    httpd.shutdown()
+    json.dump(RESULTS, open(os.path.join(W, "app_results.json"), "w"), ensure_ascii=False, indent=1)
+    ok = sum(r["ok"] for r in RESULTS)
+    print(f"\n{ok}/{len(RESULTS)} bestanden")
+    return 0 if ok == len(RESULTS) else 1
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data-a", required=True, help="Ordner mit data.json und version.json (Version A)")
+    ap.add_argument("--csv", required=True)
+    ap.add_argument("--work", default="/tmp/mlapp")
+    ap.add_argument("--shots", default=os.path.join(HERE, "screenshots"))
+    ap.add_argument("--chrome", default=None)
+    a = ap.parse_args()
+    sys.exit(asyncio.run(main_async(a)))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,662 @@
+/* Musikliste: reine JavaScript-App ohne Frameworks und ohne externe Anfragen. */
+"use strict";
+(function () {
+  // ------------------------------------------------------------------ Hilfen
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => n.toLocaleString("de-DE");
+  const DATA_PREFIX = "musikliste-daten-";
+  const LS_META = "musikliste-meta";
+  const LS_STATE = "musikliste-zustand";
+
+  // Normalisierung (Abschnitt 6.1). Gleiche Regeln fuer Index und Eingabe.
+  const SPECIAL = { "ß": "ss", "ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i" };
+  const APOS = /['’‘`´ʼ.]/;
+  function normCharOut(c) { // ein (kleingeschriebenes, zerlegtes) Zeichen -> Ausgabe
+    if (SPECIAL[c] !== undefined) return SPECIAL[c];
+    const cc = c.charCodeAt(0);
+    if (cc >= 0x300 && cc <= 0x36f) return "";     // Akzente
+    if (APOS.test(c)) return "";                    // Apostrophe und Punkte
+    if (/[\p{L}\p{N}]/u.test(c)) return c;
+    return " ";                                     // alle anderen Satzzeichen
+  }
+  // Schnelle Variante fuer den Index
+  function norm(s) {
+    s = s.toLowerCase().normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[ßøæœłđðþı]/g, (c) => SPECIAL[c])
+      .replace(/['’‘`´ʼ.]/g, "")
+      .replace(/[^\p{L}\p{N}]+/gu, " ");
+    return s.trim();
+  }
+  // Umlaut-Variante (ä -> ae), damit "mueller" auch "Müller" findet
+  const UML = /[äöüÄÖÜ]/;
+  function normIdx(s) {
+    const n = norm(s);
+    if (!UML.test(s)) return n;
+    const alt = norm(s.replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue")
+      .replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue"));
+    return n === alt ? n : n + " \u0001 " + alt;
+  }
+  // Normalisieren mit Positionskarte (nur fuer sichtbare Zeilen: Hervorhebung)
+  function normMap(s, umlautAlt) {
+    let out = "", map = [];
+    for (let i = 0; i < s.length; i++) {
+      let ch = s[i];
+      if (umlautAlt) {
+        const u = { "ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue" }[ch];
+        if (u) { for (const x of u) { out += x.toLowerCase(); map.push(i); } continue; }
+      }
+      const parts = ch.toLowerCase().normalize("NFD");
+      for (const p of parts) {
+        let o = normCharOut(p);
+        if (o === " ") { if (out.length === 0 || out[out.length - 1] === " ") continue; }
+        for (const x of o) { out += x; map.push(i); }
+      }
+    }
+    while (out.endsWith(" ")) { out = out.slice(0, -1); map.pop(); }
+    return { n: out, map };
+  }
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  function highlight(text, words) {
+    if (!words.length || !text) return esc(text);
+    const ranges = [];
+    for (const alt of [false, true]) {
+      if (alt && !UML.test(text)) break;
+      const { n, map } = normMap(text, alt);
+      for (const w of words) {
+        let p = n.indexOf(w);
+        while (p !== -1) {
+          ranges.push([map[p], map[p + w.length - 1] + 1]);
+          p = n.indexOf(w, p + 1);
+        }
+      }
+    }
+    if (!ranges.length) return esc(text);
+    ranges.sort((a, b) => a[0] - b[0]);
+    const merged = [ranges[0].slice()];
+    for (const r of ranges) {
+      const m = merged[merged.length - 1];
+      if (r[0] <= m[1]) m[1] = Math.max(m[1], r[1]); else merged.push(r.slice());
+    }
+    let html = "", last = 0;
+    for (const [a, b] of merged) {
+      html += esc(text.slice(last, a)) + "<mark>" + esc(text.slice(a, b)) + "</mark>";
+      last = b;
+    }
+    return html + esc(text.slice(last));
+  }
+  const artistDisplay = (a) => a.replace(/,(?=\S)/g, ", ");
+  const stripThe = (s) => s.replace(/^the\s+/i, "");
+  function letterOf(s) { // 0..25 = A..Z, 26 = #
+    const m = s.match(/[\p{L}\p{N}]/u);
+    if (!m) return 26;
+    const c = norm(m[0]).charAt(0);
+    const k = c.charCodeAt(0) - 97;
+    return k >= 0 && k < 26 ? k : 26;
+  }
+  const collator = new Intl.Collator("de", { sensitivity: "base", numeric: true });
+
+  // ------------------------------------------------------------------ Daten
+  let D = null;          // Rohdaten
+  let N = 0;
+  let IDX = null;        // abgeleitete Strukturen
+
+  function validData(d, expectVersion) {
+    if (!d || typeof d !== "object") return false;
+    if (!Array.isArray(d.rows) || !Array.isArray(d.artists) || !Array.isArray(d.albums)) return false;
+    if (typeof d.zeilen === "number" && d.zeilen !== d.rows.length) return false;
+    if (expectVersion && d.version !== expectVersion) return false;
+    const r = d.rows[d.rows.length - 1];
+    if (d.rows.length && (!Array.isArray(r) || r.length < 4 || d.artists[r[1]] === undefined || d.albums[r[2]] === undefined)) return false;
+    return true;
+  }
+
+  function buildIndex(d) {
+    const t0 = performance.now();
+    const rows = d.rows, n = rows.length;
+    const nA = d.artists.map(normIdx), nB = d.albums.map(normIdx);
+    const aLetter = new Uint8Array(d.artists.length);
+    const aKey = d.artists.map((a) => stripThe(a));
+    for (let i = 0; i < d.artists.length; i++) aLetter[i] = letterOf(aKey[i]);
+    const song = new Array(n), nS = new Array(n), all = new Array(n);
+    const ai = new Int32Array(n), bi = new Int32Array(n), yr = new Int16Array(n), sLetter = new Uint8Array(n);
+    const songCache = new Map();
+    for (let i = 0; i < n; i++) {
+      const r = rows[i];
+      const s = String(r[0]);
+      song[i] = s; ai[i] = r[1]; bi[i] = r[2]; yr[i] = r[3] | 0;
+      let ns = songCache.get(s);
+      if (ns === undefined) { ns = normIdx(s); songCache.set(s, ns); }
+      nS[i] = ns;
+      all[i] = ns + " \u0002 " + nA[r[1]] + " \u0002 " + nB[r[2]];
+      sLetter[i] = letterOf(s);
+    }
+    // Sortierreihenfolgen einmalig vorberechnen
+    const ident = new Int32Array(n); for (let i = 0; i < n; i++) ident[i] = i;
+    const aRank = new Int32Array(d.artists.length);
+    Array.from(d.artists.keys()).sort((x, y) => collator.compare(aKey[x], aKey[y]) || x - y)
+      .forEach((a, k) => { aRank[a] = k; });
+    const byArtist = Int32Array.from(ident).sort((x, y) => aRank[ai[x]] - aRank[ai[y]] || x - y);
+    const byYear = Int32Array.from(ident).sort((x, y) => {
+      const a = yr[x] || -1, b = yr[y] || -1; return b - a || x - y;
+    });
+    const artistCount = new Int32Array(d.artists.length);
+    for (let i = 0; i < n; i++) artistCount[ai[i]]++;
+    const artistOrder = Array.from(d.artists.keys()).filter((a) => artistCount[a] > 0)
+      .sort((x, y) => aRank[x] - aRank[y]);
+    const ms = performance.now() - t0;
+    return { song, nS, nA, nB, all, ai, bi, yr, sLetter, aLetter, order: { song: ident, artist: byArtist, year: byYear },
+      aRank, artistCount, artistOrder, buildMs: ms, vocab: null };
+  }
+
+  // ------------------------------------------------------------------ Zustand
+  const DEFAULT = { q: "", scope: "all", sort: "song", letterBy: "song", letter: -1, decades: [], yfrom: "", yto: "", view: "songs" };
+  let S = Object.assign({}, DEFAULT);
+  try { Object.assign(S, JSON.parse(sessionStorage.getItem(LS_STATE) || "{}")); } catch (e) { /* egal */ }
+  let sub = null; // {type:'artist'|'album', id, from:'songs'|'artists'}
+  const saveState = () => { try { sessionStorage.setItem(LS_STATE, JSON.stringify(S)); } catch (e) { /* egal */ } };
+
+  const filtersActive = () => S.letter >= 0 || S.decades.length > 0 || S.yfrom !== "" || S.yto !== "";
+  const anythingActive = () => filtersActive() || S.q.trim() !== "" || S.scope !== "all" || S.sort !== "song";
+
+  // ------------------------------------------------------------------ Suche
+  function queryWords() { return norm(S.q).split(" ").filter(Boolean); }
+
+  function yearTest() {
+    const yf = parseInt(S.yfrom, 10), yt = parseInt(S.yto, 10);
+    const hasRange = !isNaN(yf) || !isNaN(yt);
+    const dec = S.decades;
+    if (!hasRange && !dec.length) return null;
+    const lo = isNaN(yf) ? -Infinity : yf, hi = isNaN(yt) ? Infinity : yt;
+    return (y) => {
+      if (!y) return false; // ohne Jahr nur sichtbar, wenn kein Jahresfilter aktiv ist
+      if (hasRange && (y < lo || y > hi)) return false;
+      if (dec.length && dec.indexOf(Math.floor(y / 10) * 10) === -1) return false;
+      return true;
+    };
+  }
+
+  function search() {
+    const t0 = performance.now();
+    const I = IDX, words = queryWords();
+    const field = S.scope === "song" ? I.nS : S.scope === "all" ? I.all : null;
+    const order = I.order[S.sort];
+    const yt = yearTest();
+    const L = S.letter, byArtist = S.letterBy === "artist";
+    const out = new Int32Array(N);
+    let k = 0;
+    // Interpret/Album: einmal pro Interpret bzw. Album pruefen
+    let okSet = null;
+    if (words.length && (S.scope === "artist" || S.scope === "album")) {
+      const src = S.scope === "artist" ? I.nA : I.nB;
+      okSet = new Uint8Array(src.length);
+      outer: for (let j = 0; j < src.length; j++) {
+        const s = src[j];
+        for (let w = 0; w < words.length; w++) if (s.indexOf(words[w]) === -1) continue outer;
+        okSet[j] = 1;
+      }
+    }
+    const ai = I.ai, bi = I.bi, yr = I.yr, sL = I.sLetter, aL = I.aLetter, wn = words.length;
+    outer2: for (let p = 0; p < N; p++) {
+      const i = order[p];
+      if (L >= 0 && (byArtist ? aL[ai[i]] : sL[i]) !== L) continue;
+      if (yt !== null && !yt(yr[i])) continue;
+      if (wn) {
+        if (okSet) { if (!okSet[S.scope === "artist" ? ai[i] : bi[i]]) continue; }
+        else {
+          const s = field[i];
+          for (let w = 0; w < wn; w++) if (s.indexOf(words[w]) === -1) continue outer2;
+        }
+      }
+      out[k++] = i;
+    }
+    const res = out.subarray(0, k);
+    window.__lastSearchMs = performance.now() - t0;
+    return { res, words };
+  }
+
+  // Interpreten-Ansicht: Interpreten filtern (Suchtext auf Interpret, Buchstabe auf Interpret)
+  function searchArtists() {
+    const I = IDX, words = queryWords();
+    const out = [];
+    for (const a of I.artistOrder) {
+      if (S.letter >= 0 && I.aLetter[a] !== S.letter) continue;
+      const s = I.nA[a];
+      let ok = true;
+      for (const w of words) if (s.indexOf(w) === -1) { ok = false; break; }
+      if (ok) out.push(a);
+    }
+    return { res: out, words };
+  }
+
+  // Tippfehler-Toleranz (Levenshtein-Distanz 1)
+  function lev1(a, b) {
+    const la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > 1 || a === b) return false;
+    let i = 0, j = 0, diff = 0;
+    while (i < la && j < lb) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++diff > 1) return false;
+      if (la > lb) i++; else if (lb > la) j++; else { i++; j++; }
+    }
+    return diff + (la - i) + (lb - j) <= 1;
+  }
+  function suggestion(words) {
+    const long = words.filter((w) => w.length >= 5);
+    if (!long.length) return null;
+    if (!IDX.vocab) {
+      const v = new Map();
+      const add = (s) => { for (const w of s.split(" ")) if (w.length >= 4 && w !== "\u0001") v.set(w, (v.get(w) || 0) + 1); };
+      IDX.nA.forEach(add); IDX.nB.forEach(add);
+      for (const s of new Set(IDX.nS)) add(s);
+      IDX.vocab = v;
+    }
+    let repl = null;
+    for (const w of long) {
+      if (IDX.vocab.has(w)) continue;
+      let best = null, bc = 0;
+      for (const [cand, c] of IDX.vocab) if (c > bc && lev1(w, cand)) { best = cand; bc = c; }
+      if (best) { repl = repl || {}; repl[w] = best; }
+    }
+    if (!repl) return null;
+    return words.map((w) => repl[w] || w).join(" ");
+  }
+
+  // ------------------------------------------------------------------ Virtuelle Liste
+  // Bloecke zu je BLOCK Zeilen. Nur Bloecke nahe am sichtbaren Bereich stehen im DOM.
+  const BLOCK = 50;
+  class VList {
+    constructor(el, renderItem, onTap) {
+      this.el = el; this.renderItem = renderItem; this.items = []; this.blocks = [];
+      this.est = 76; this.words = [];
+      el.addEventListener("click", (e) => {
+        const r = e.target.closest("[data-i]");
+        if (r) onTap(+r.dataset.i);
+      });
+    }
+    set(items, words) {
+      this.items = items; this.words = words;
+      this.el.textContent = "";
+      this.blocks = [];
+      const nb = Math.ceil(items.length / BLOCK);
+      const frag = document.createDocumentFragment();
+      for (let b = 0; b < nb; b++) {
+        const div = document.createElement("div");
+        div.className = "blk";
+        const cnt = Math.min(BLOCK, items.length - b * BLOCK);
+        const h = this.est * cnt;
+        div.style.height = h + "px";
+        frag.appendChild(div);
+        this.blocks.push({ el: div, on: false, h, measured: false });
+      }
+      this.el.appendChild(frag);
+      this.update();
+    }
+    update() {
+      if (this.el.hidden || !this.blocks.length) return;
+      const vh = window.innerHeight;
+      const listTop = this.el.getBoundingClientRect().top; // relativ zum Viewport
+      let y = listTop;
+      const keepLo = -2 * vh, keepHi = 3 * vh, showLo = -vh, showHi = 2 * vh;
+      let adjust = 0;
+      for (let b = 0; b < this.blocks.length; b++) {
+        const blk = this.blocks[b];
+        const top = y, bot = y + blk.h;
+        if (bot > showLo && top < showHi) {
+          if (!blk.on) {
+            const old = blk.h;
+            this.fill(b);
+            const nh = blk.el.offsetHeight;
+            blk.h = nh; blk.measured = true;
+            if (bot <= 0) adjust += nh - old; // Block oberhalb: Sprung ausgleichen
+            this.learn(b);
+          }
+        } else if (blk.on && (bot < keepLo || top > keepHi)) {
+          blk.el.style.height = blk.h + "px";
+          blk.el.textContent = "";
+          blk.on = false;
+        }
+        y += blk.h;
+      }
+      if (adjust) window.scrollBy(0, adjust);
+    }
+    fill(b) {
+      const blk = this.blocks[b];
+      const start = b * BLOCK, end = Math.min(this.items.length, start + BLOCK);
+      let html = "";
+      for (let k = start; k < end; k++) html += this.renderItem(this.items[k], this.words);
+      blk.el.innerHTML = html;
+      blk.el.style.height = "";
+      blk.on = true;
+    }
+    learn(b) {
+      const cnt = Math.min(BLOCK, this.items.length - b * BLOCK);
+      if (cnt < 5) return;
+      const avg = this.blocks[b].h / cnt;
+      if (Math.abs(avg - this.est) > 4) {
+        this.est = avg;
+        for (let k = 0; k < this.blocks.length; k++) {
+          const o = this.blocks[k];
+          if (!o.measured) {
+            o.h = avg * Math.min(BLOCK, this.items.length - k * BLOCK);
+            if (!o.on) o.el.style.height = o.h + "px";
+          }
+        }
+      }
+    }
+  }
+
+  function renderSong(i, words) {
+    const I = IDX, sc = S.scope;
+    const wS = sc === "all" || sc === "song" ? words : [];
+    const wA = sc === "all" || sc === "artist" ? words : [];
+    const wB = sc === "all" || sc === "album" ? words : [];
+    const a = artistDisplay(D.artists[I.ai[i]]), b = D.albums[I.bi[i]];
+    const y = I.yr[i] ? String(I.yr[i]) : "";
+    return '<div class="row" role="listitem" data-i="' + i + '"><div class="song">' + highlight(I.song[i], wS) +
+      '</div><div class="sub">' + highlight(a, wA) + (b ? " · " + highlight(b, wB) : "") +
+      '</div><div class="yr">' + y + "</div></div>";
+  }
+  function renderArtist(a, words) {
+    return '<div class="row arow" role="listitem" data-i="' + a + '"><div class="song">' +
+      highlight(artistDisplay(D.artists[a]) || "(ohne Interpret)", words) + '</div><div class="yr">' +
+      fmt(IDX.artistCount[a]) + (IDX.artistCount[a] === 1 ? " Song" : " Songs") + "</div></div>";
+  }
+
+  // ------------------------------------------------------------------ Oberflaeche
+  const elList = $("list"), elArtists = $("artists"), elSub = $("sub"), elEmpty = $("empty");
+  const vSongs = new VList(elList, renderSong, openDetail);
+  const vArtists = new VList(elArtists, renderArtist, (a) => openSub("artist", a, "artists"));
+  const vSub = new VList(elSub, (i) => renderSong(i, []), openDetail);
+  const scrollPos = { songs: 0, artists: 0 };
+
+  function buildStatic() {
+    const L = $("letters");
+    let h = "";
+    for (let k = 0; k < 27; k++) h += '<button type="button" data-letter="' + k + '" aria-pressed="false">' + (k < 26 ? String.fromCharCode(65 + k) : "#") + "</button>";
+    L.innerHTML = h;
+    const dec = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
+    $("decades").innerHTML = dec.map((d) => '<button type="button" data-decade="' + d + '" aria-pressed="false">' +
+      (d < 2000 ? String(d).slice(2) + "er" : d + "er") + "</button>").join("");
+  }
+
+  function syncControls() {
+    const press = (sel, attr, val) => document.querySelectorAll(sel).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset[attr] === String(val))));
+    press(".seg-view button", "view", sub ? (sub.type === "artist" ? "artists" : sub.from) : S.view);
+    press(".seg-scope button", "scope", S.scope);
+    press(".seg-sort button", "sort", S.sort);
+    press(".seg-letterby button", "letterby", S.letterBy);
+    document.querySelectorAll("#letters button").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.letter === S.letter)));
+    document.querySelectorAll("#decades button").forEach((b) => b.setAttribute("aria-pressed", String(S.decades.indexOf(+b.dataset.decade) !== -1)));
+    if ($("q").value !== S.q) $("q").value = S.q;
+    if ($("yfrom").value !== S.yfrom) $("yfrom").value = S.yfrom;
+    if ($("yto").value !== S.yto) $("yto").value = S.yto;
+    $("qclear").hidden = !S.q;
+    $("reset").hidden = !anythingActive();
+    const fc = (S.letter >= 0 ? 1 : 0) + S.decades.length + (S.yfrom !== "" || S.yto !== "" ? 1 : 0);
+    $("fcount").textContent = fc ? "(" + fc + ")" : "";
+    const artistsView = !sub && S.view === "artists";
+    document.querySelector(".seg-scope").hidden = artistsView || !!sub;
+    document.querySelector(".seg-sort").parentElement.hidden = artistsView;
+    document.querySelector(".seg-letterby").hidden = artistsView;
+    $("decades").parentElement.hidden = artistsView;
+    document.querySelector(".years").parentElement.hidden = artistsView;
+  }
+
+  function showEmpty(words) {
+    elEmpty.hidden = false;
+    let html = "Nichts gefunden. Tipp: weniger Wörter eingeben.";
+    const s = words.length ? suggestion(words) : null;
+    if (s) html += '<div class="sugg"><button type="button" class="btn btn-primary" id="sugg">Meintest du: ' + esc(s) + "?</button></div>";
+    elEmpty.innerHTML = html;
+    const b = $("sugg");
+    if (b) b.addEventListener("click", () => { S.q = s; refresh(); });
+  }
+
+  function refresh(keepScroll) {
+    if (!IDX) return;
+    saveState();
+    syncControls();
+    elEmpty.hidden = true;
+    if (sub) return;
+    if (S.view === "artists") {
+      const { res, words } = searchArtists();
+      $("count").textContent = fmt(res.length) + (res.length === 1 ? " Interpret" : " Interpreten");
+      elList.hidden = true; elArtists.hidden = false;
+      vArtists.set(res, words);
+      if (!res.length) showEmpty(words);
+    } else {
+      const { res, words } = search();
+      const total = !anythingActive() || (!S.q.trim() && !filtersActive());
+      $("count").textContent = fmt(res.length) + (total && res.length === N ? " Songs gesamt" : " Treffer");
+      elArtists.hidden = true; elList.hidden = false;
+      vSongs.set(res, words);
+      if (!res.length) showEmpty(words);
+    }
+    if (!keepScroll) window.scrollTo({ top: 0, behavior: "auto" });
+    requestAnimationFrame(() => (S.view === "artists" ? vArtists : vSongs).update());
+  }
+
+  let deb = 0;
+  function onInput() {
+    clearTimeout(deb);
+    S.q = $("q").value;
+    deb = setTimeout(refresh, 80);
+  }
+
+  // Unterliste: Songs eines Interpreten oder eines Albums
+  function openSub(type, id, from) {
+    scrollPos[S.view] = window.scrollY;
+    sub = { type, id, from };
+    const I = IDX, items = [];
+    for (let i = 0; i < N; i++) if ((type === "artist" ? I.ai[i] : I.bi[i]) === id) items.push(i);
+    $("subtitle").textContent = type === "artist" ? artistDisplay(D.artists[id]) : "Album: " + (D.albums[id] || "(ohne Album)");
+    $("subhead").hidden = false;
+    elList.hidden = true; elArtists.hidden = true; elSub.hidden = false; elEmpty.hidden = true;
+    $("count").textContent = fmt(items.length) + (items.length === 1 ? " Song" : " Songs");
+    syncControls();
+    vSub.set(items, []);
+    window.scrollTo({ top: 0, behavior: "auto" });
+    requestAnimationFrame(() => vSub.update());
+  }
+  function closeSub() {
+    if (!sub) return;
+    const from = sub.from;
+    sub = null;
+    $("subhead").hidden = true; elSub.hidden = true;
+    S.view = from;
+    refresh(true);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: scrollPos[from] || 0, behavior: "auto" });
+      requestAnimationFrame(() => (from === "artists" ? vArtists : vSongs).update());
+    });
+  }
+
+  // Detailkarte
+  let detailIdx = -1;
+  function openDetail(i) {
+    detailIdx = i;
+    const I = IDX;
+    $("d-song").textContent = I.song[i];
+    $("d-artist").textContent = artistDisplay(D.artists[I.ai[i]]) || "–";
+    $("d-album").textContent = D.albums[I.bi[i]] || "–";
+    $("d-year").textContent = I.yr[i] ? String(I.yr[i]) : "unbekannt";
+    $("detail").hidden = false;
+    $("d-close").focus({ preventScroll: true });
+  }
+  function closeDetail() { $("detail").hidden = true; detailIdx = -1; }
+
+  function toast(msg, ms) {
+    const t = $("toast");
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { t.hidden = true; }, ms || 4000);
+  }
+
+  function setStand() {
+    if (!D) return;
+    $("stand").textContent = "Liste vom " + (D.stand || "?") + " · " + fmt(D.rows.length) + " Songs";
+  }
+
+  function wire() {
+    $("q").addEventListener("input", onInput);
+    $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("q").blur(); } });
+    $("qclear").addEventListener("click", () => { S.q = ""; $("q").value = ""; refresh(); $("q").focus(); });
+    document.querySelector(".seg-view").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (sub) { sub = null; $("subhead").hidden = true; elSub.hidden = true; }
+      if (S.view !== b.dataset.view) scrollPos[S.view] = window.scrollY;
+      S.view = b.dataset.view;
+      if (S.view === "artists" && S.letterBy !== "artist") S.letter = -1;
+      refresh();
+    });
+    const seg = (sel, key, attr) => document.querySelector(sel).addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      S[key] = b.dataset[attr];
+      if (key === "letterBy") S.letter = -1;
+      refresh();
+    });
+    seg(".seg-scope", "scope", "scope");
+    seg(".seg-sort", "sort", "sort");
+    seg(".seg-letterby", "letterBy", "letterby");
+    $("letters").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      const k = +b.dataset.letter;
+      S.letter = S.letter === k ? -1 : k;
+      if (S.view === "artists") S.letterBy = "artist";
+      refresh();
+    });
+    $("decades").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      const d = +b.dataset.decade, p = S.decades.indexOf(d);
+      if (p === -1) S.decades.push(d); else S.decades.splice(p, 1);
+      refresh();
+    });
+    let ydeb = 0;
+    const yin = () => { S.yfrom = $("yfrom").value.trim(); S.yto = $("yto").value.trim(); clearTimeout(ydeb); ydeb = setTimeout(refresh, 300); };
+    $("yfrom").addEventListener("input", yin); $("yto").addEventListener("input", yin);
+    $("filterbtn").addEventListener("click", () => {
+      const f = $("filters"), open = f.hidden;
+      f.hidden = !open; $("filterbtn").setAttribute("aria-expanded", String(open));
+      requestAnimationFrame(() => (sub ? vSub : S.view === "artists" ? vArtists : vSongs).update());
+    });
+    $("reset").addEventListener("click", () => {
+      const v = S.view;
+      S = Object.assign({}, DEFAULT, { decades: [], view: v });
+      $("q").value = "";
+      refresh();
+    });
+    $("back").addEventListener("click", closeSub);
+    $("d-close").addEventListener("click", closeDetail);
+    $("detail").addEventListener("click", (e) => { if (e.target === $("detail")) closeDetail(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("detail").hidden) closeDetail(); });
+    // "Mehr von diesem Interpreten": Interpreten-Seite; Zurueck fuehrt dorthin, wo man herkam (Suche bleibt erhalten)
+    $("d-more").addEventListener("click", () => { const i = detailIdx; closeDetail(); openSub("artist", IDX.ai[i], sub ? sub.from : S.view); });
+    $("d-albumbtn").addEventListener("click", () => { const i = detailIdx; closeDetail(); openSub("album", IDX.bi[i], sub ? sub.from : S.view); });
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return; ticking = true;
+      requestAnimationFrame(() => { ticking = false; (sub ? vSub : S.view === "artists" ? vArtists : vSongs).update(); });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+  }
+
+  // ------------------------------------------------------------------ Laden und Aktualisieren
+  const hasCaches = "caches" in window;
+  async function readStored() {
+    if (!hasCaches) return null;
+    try {
+      const keys = (await caches.keys()).filter((k) => k.startsWith(DATA_PREFIX));
+      let meta = {};
+      try { meta = JSON.parse(localStorage.getItem(LS_META) || "{}"); } catch (e) { /* egal */ }
+      keys.sort((a, b) => (a === DATA_PREFIX + meta.version ? -1 : b === DATA_PREFIX + meta.version ? 1 : 0));
+      for (const k of keys) {
+        const c = await caches.open(k);
+        const r = await c.match("data.json");
+        if (!r) continue;
+        try {
+          const d = await r.json();
+          if (validData(d)) return d;
+        } catch (e) { /* kaputter Eintrag: naechsten nehmen */ }
+      }
+    } catch (e) { /* egal */ }
+    return null;
+  }
+  async function store(d, text) {
+    if (!hasCaches) return;
+    try {
+      const name = DATA_PREFIX + d.version;
+      const c = await caches.open(name);
+      await c.put("data.json", new Response(text, { headers: { "Content-Type": "application/json" } }));
+      localStorage.setItem(LS_META, JSON.stringify({ version: d.version, stand: d.stand, zeilen: d.rows.length }));
+      for (const k of await caches.keys()) if (k.startsWith(DATA_PREFIX) && k !== name) await caches.delete(k);
+    } catch (e) { /* Speicher voll o. ae.: App laeuft trotzdem */ }
+  }
+  async function download(expectVersion) {
+    const url = "data.json?v=" + encodeURIComponent(expectVersion || Date.now());
+    const r = await fetch(url, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const text = await r.text();       // erst komplett laden
+    const d = JSON.parse(text);        // dann pruefen
+    if (!validData(d, expectVersion)) throw new Error("ungueltig");
+    return { d, text };
+  }
+  function activate(d) {
+    D = d; N = d.rows.length;
+    IDX = buildIndex(d);
+    window.__buildMs = IDX.buildMs;
+    setStand();
+  }
+  let checking = false;
+  async function checkUpdate() {
+    if (checking || !navigator.onLine) return;
+    checking = true;
+    try {
+      const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+      if (!r.ok) return;
+      const v = await r.json();
+      if (!v || !v.version || (D && v.version === D.version)) return;
+      const { d, text } = await download(v.version);
+      await store(d, text);
+      const first = !D;
+      activate(d);
+      refresh(true);
+      if (!first) toast("Neue Liste geladen · Stand " + (d.stand || ""));
+    } catch (e) {
+      // Offline oder Fehler: still mit den gespeicherten Daten weiterarbeiten
+    } finally { checking = false; window.__updateChecked = true; }
+  }
+
+  async function start() {
+    buildStatic();
+    wire();
+    syncControls();
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(() => { /* egal */ });
+    }
+    const t0 = performance.now();
+    let d = await readStored();
+    if (!d) {
+      try {
+        const { d: dd, text } = await download(null);
+        d = dd; await store(d, text);
+      } catch (e) { d = null; }
+    }
+    if (d) {
+      activate(d);
+      refresh(true);
+      window.__loadMs = performance.now() - t0;
+    } else {
+      $("stand").textContent = "Noch keine Liste vorhanden.";
+      elEmpty.hidden = false;
+      elEmpty.textContent = "Die Liste konnte noch nicht geladen werden. Bitte einmal mit Internet öffnen.";
+    }
+    window.__ready = true;
+    checkUpdate();
+  }
+  // fuer Tests
+  window.__ml = { norm, normIdx, normMap, highlight, get S() { return S; }, get N() { return N; }, search: () => search().res.length, checkUpdate };
+  start();
+})();

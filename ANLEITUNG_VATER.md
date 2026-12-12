@@ -1,0 +1,28 @@
+# Musikliste auf dem iPhone
+
+## Einmal einrichten
+
+1. Öffne den Link von Dennis in **Safari** (nicht in WhatsApp oder in der Mail-Vorschau).
+   Tipp: Link lange drücken und „In Safari öffnen“ wählen.
+2. Tippe unten auf das **Teilen-Symbol** (Quadrat mit Pfeil nach oben).
+3. Wische nach unten, wähle **„Zum Home-Bildschirm“** und tippe auf **„Hinzufügen“**.
+4. Ab jetzt öffnest du die App **Musikliste** vom Home-Bildschirm.
+   Sie funktioniert auch **ohne Internet**.
+
+## So suchst du
+
+- **Suche:** Oben ins Feld tippen, z. B. `hornsby` oder `good life`.
+  Die Treffer erscheinen sofort. Mehrere Wörter in beliebiger Reihenfolge gehen auch.
+- **Alles / Songtitel / Interpret / Album:** legt fest, wo gesucht wird.
+- **Filter:** Hier findest du die **Buchstaben A–Z** (antippen, nochmal antippen hebt auf),
+  die **Jahrzehnte** (50er bis 2020er) und **Jahr von–bis**.
+- **Interpreten:** Oben rechts umschalten. Du siehst alle Interpreten mit Anzahl Songs.
+- **Song antippen:** zeigt alles groß. Dort gibt es „Mehr von diesem Interpreten“ und „Ganzes Album“.
+- **Zurücksetzen** löscht alle Filter.
+
+## Neue Liste
+
+Exportiere die Liste wie bisher in den OneDrive-Ordner **Musikliste**.
+**Ersetze die Datei, lösche den Ordner nicht.**
+Die App holt die neue Liste von selbst, sobald du sie mit Internet öffnest.
+Oben steht immer, von wann die Liste ist.
