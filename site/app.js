@@ -594,7 +594,7 @@
     $("i-count").textContent = D ? fmt(D.rows.length) : "–";
     $("i-checked").textContent = fmtTime(+localStorage.getItem(LS_CHECKED) || 0);
     $("i-version").textContent = D ? D.version : "–";
-    $("i-app").textContent = APP_VERSION;
+    document.querySelectorAll(".appver").forEach((e) => { e.textContent = APP_VERSION; });
     renderRecent();
   }
   let settingsScroll = 0;
@@ -604,6 +604,7 @@
     $("set-status").textContent = "";
     $("settings").hidden = false;
     $("settings").scrollTop = 0;
+    $("help").hidden = true;
   }
   function closeSettings() {
     $("settings").hidden = true;
@@ -617,8 +618,20 @@
     if (key === "match" || key === "accents") { strictA = null; }
     syncSettings();
   }
+  let helpScroll = 0;
+  function openHelp() {
+    helpScroll = window.scrollY;
+    document.querySelectorAll(".appver").forEach((e) => { e.textContent = APP_VERSION; });
+    $("help").hidden = false; $("help").scrollTop = 0;
+  }
+  function closeHelp() {
+    $("help").hidden = true;
+    requestAnimationFrame(() => window.scrollTo({ top: helpScroll, behavior: "auto" }));
+  }
   function wireSettings() {
     $("setbtn").addEventListener("click", openSettings);
+    $("helpbtn").addEventListener("click", openHelp);
+    $("help-close").addEventListener("click", closeHelp);
     $("set-close").addEventListener("click", closeSettings);
     document.querySelectorAll("[data-setting]").forEach((g) => g.addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
@@ -724,7 +737,7 @@
     $("detail").addEventListener("click", (e) => { if (e.target === $("detail")) closeDetail(); });
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
-      if (!$("detail").hidden) closeDetail(); else if (!$("settings").hidden) closeSettings();
+      if (!$("detail").hidden) closeDetail(); else if (!$("settings").hidden) closeSettings(); else if (!$("help").hidden) closeHelp();
     });
     // "Mehr von diesem Interpreten": Interpreten-Seite; Zurueck fuehrt dorthin, wo man herkam (Suche bleibt erhalten)
     $("d-more").addEventListener("click", () => { const i = detailIdx; closeDetail(); openSub("artist", IDX.ai[i], sub ? sub.from : S.view); });

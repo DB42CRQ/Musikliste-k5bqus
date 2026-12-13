@@ -422,9 +422,17 @@ async def main_async(a):
         async def setting(key, val):
             await pg.click(f'[data-setting="{key}"] button[data-value="{val}"]'); await pg.wait_for_timeout(80)
         await pg.click("#setbtn"); await pg.wait_for_timeout(200)
-        logo_ok = await pg.evaluate("[...document.querySelectorAll('img.logo, img.set-logo')].every(i => i.complete && i.naturalWidth > 0)")
-        check("Einstellungen: Seite öffnet über das Zahnrad, Logo wird angezeigt", await pg.is_visible("#settings") and logo_ok)
+        logos = await pg.evaluate("[...document.querySelectorAll('img.logo, #settings img.page-logo')].map(i => [i.getAttribute('src'), i.complete && i.naturalWidth > 0])")
+        n_cards = await pg.evaluate("document.querySelectorAll('#settings details.acc').length")
+        all_closed = await pg.evaluate("[...document.querySelectorAll('#settings details.acc')].every(d => !d.open)")
+        check("Einstellungen: Seite öffnet über das Zahnrad, 4 zugeklappte Karten, App-Logo im Kopf, DB-42-Logo in den Einstellungen",
+              await pg.is_visible("#settings") and n_cards == 4 and all_closed and logos == [["app-logo.png", True], ["logo.png", True]], f"{n_cards} Karten, Logos {logos}")
         await pg.screenshot(path=os.path.join(a.shots, "10_einstellungen_hell.png"))
+        await pg.click("#settings details.acc >> nth=0 >> summary"); await pg.wait_for_timeout(100)
+        opened = await pg.evaluate("document.querySelector('#settings details.acc').open")
+        check("Karte 'Anzeige' klappt beim Antippen auf", opened)
+        await pg.screenshot(path=os.path.join(a.shots, "10b_einstellungen_anzeige_offen.png"))
+        await pg.evaluate("document.querySelectorAll('#settings details').forEach(d => d.open = true)")
         info = await pg.evaluate("[...document.querySelectorAll('.info dd')].map(d => d.textContent)")
         check("Einstellungen: Listen-Info (Stand, Songs, zuletzt geprüft, Version) und App-Version",
               info[0] == "23.10.2025" and info[1] == "5.700" and info[2] != "noch nie" and info[3] == A["version"] and await pg.text_content("#i-app") == "test", info)
@@ -435,7 +443,9 @@ async def main_async(a):
         await pg.screenshot(path=os.path.join(a.shots, "11_einstellungen_sehr_gross.png"))
         await setting("font", "normal")
         await setting("theme", "dunkel"); bg_d = await pg.evaluate("getComputedStyle(document.body).backgroundColor")
+        await pg.evaluate("document.querySelectorAll('#settings details').forEach(d => d.open = false); document.querySelector('#settings').scrollTop = 0")
         await pg.screenshot(path=os.path.join(a.shots, "10_einstellungen_dunkel.png"))
+        await pg.evaluate("document.querySelectorAll('#settings details').forEach(d => d.open = true)")
         await setting("theme", "hell"); bg_h = await pg.evaluate("getComputedStyle(document.body).backgroundColor")
         check("Hell/Dunkel fest einstellbar (unabhängig vom System)", bg_d == "rgb(29, 27, 22)" and bg_h == "rgb(243, 242, 238)", f"dunkel {bg_d}, hell {bg_h}")
         accents = {}
@@ -451,7 +461,7 @@ async def main_async(a):
         kept = await pg.evaluate("[window.__ml.SET.sort, window.__ml.SET.palette, document.documentElement.dataset.palette]")
         check("Sortierung beim Start = Interpret, Einstellungen bleiben nach Neuladen erhalten",
               first and pnorm(first[0])[:1] == "a" and kept == ["artist", "zeche", "zeche"], f"{first}, {kept}")
-        await pg.click("#setbtn"); await setting("sort", "song")
+        await pg.click("#setbtn"); await pg.evaluate("document.querySelectorAll('#settings details').forEach(d => d.open = true)"); await setting("sort", "song")
         for mode, q, scope in (("anfang", "moun", "all"), ("anfang", "ounta", "all"), ("ganz", "mountain", "all"), ("ganz", "moun", "all")):
             await setting("match", mode); await pg.click("#set-close")
             got = await search(pg, q, scope); exp = ref.count(q, scope, mode=mode)
@@ -504,6 +514,15 @@ async def main_async(a):
         d_ok = await pg.evaluate("JSON.stringify(window.__ml.SET)")
         check("'Alle Einstellungen zurücksetzen'", json.loads(d_ok) == {"font": "normal", "theme": "auto", "palette": "zeche", "sort": "song", "match": "teil", "accents": True, "density": "ausfuehrlich", "recent": True}, d_ok)
         await pg.click("#set-close")
+        # Hilfe
+        await pg.click("#helpbtn"); await pg.wait_for_timeout(150)
+        hc = await pg.evaluate("[document.querySelectorAll('#help details.acc').length, document.querySelector('#help details.acc').open, document.querySelector('#help img.page-logo').getAttribute('src'), document.querySelector('#i-app').textContent]")
+        await pg.screenshot(path=os.path.join(a.shots, "15_hilfe.png"))
+        await pg.click("#help details.acc >> nth=2 >> summary"); await pg.wait_for_timeout(100)
+        await pg.screenshot(path=os.path.join(a.shots, "15b_hilfe_filter_offen.png"))
+        await pg.click("#help-close"); await pg.wait_for_timeout(100)
+        check("Hilfe: eigener Knopf neben dem Zahnrad, 6 Themen als Karten, erstes offen, App-Version, schließt wieder",
+              hc[0] == 6 and hc[1] and hc[2] == "app-logo.png" and hc[3] == "test" and not await pg.is_visible("#help"), hc)
         await ctx.close()
         State.current = "A"
         # Paletten-Uebersicht (Screenshots)

@@ -7,7 +7,7 @@ const APP_VERSION = "dev";    // wird im GitHub-Lauf durch den Commit ersetzt
 const APP_CACHE = "musikliste-app-" + APP_VERSION + "-" + DATA_VERSION;
 const DATA_PREFIX = "musikliste-daten-";
 const SHELL = ["./", "index.html", "app.js", "style.css", "manifest.webmanifest",
-  "icon-180.png", "icon-192.png", "icon-512.png", "logo.png"];
+  "icon-180.png", "icon-192.png", "icon-512.png", "logo.png", "app-logo.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(APP_CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))

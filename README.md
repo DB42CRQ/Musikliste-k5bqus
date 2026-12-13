@@ -12,7 +12,8 @@ Inbetriebnahme Schritt für Schritt: **ANLEITUNG_DENNIS.md**. Bedienung für das
 site/                       die App (wird auf GitHub Pages veröffentlicht)
   index.html app.js style.css sw.js manifest.webmanifest icon-180/192/512.png
   data.json version.json    entstehen im Lauf (nicht von Hand bearbeiten)
-  logo.png                  Logo in Kopfzeile und Einstellungen (einfach durch eine eigene logo.png ersetzen)
+  app-logo.png              App-Logo oben links und in der Hilfe (einfach durch eine eigene Datei gleichen Namens ersetzen)
+  logo.png                  DB-42-Logo, nur in den Einstellungen
 tools/
   fetch_pdf.py              holt die Datei aus OneDrive (Ordner- oder Datei-Link), vergleicht SHA-256 mit state.json
   build_data.py             PDF/CSV/XLSX → data.json + version.json + parse_report.md, mit Qualitätstor
@@ -73,7 +74,7 @@ Wo das Konzept offen war, gilt die einfachste robuste Wahl:
 16. **Referenzseiten 1452/1453:** Das Foto lag nicht vor. Die Testdatei bildet diese Seiten als Seite 1 und 2 nach. Die Referenz (`tests/referenz_seiten_1452_1453.json`) stammt aus der Test-CSV, mit der in der PDF sichtbaren Kürzung „raritie“; sie wird nur beim Entwickeln geprüft (`--reference`), nicht im Lauf.
 17. **PDF vs. CSV:** Beide ergeben 5.700 Zeilen. 5.699 Zeilen sind identisch; in einer Zeile ist der Albumtitel in der PDF gekürzt („…oddities and raritie“), die CSV hat den vollen Text („…rarities“). Nach Konzept werden Kürzungen der PDF unverändert übernommen und nicht ergänzt.
 18. **Service Worker:** Cache-Name `musikliste-app-<Commit>-<Datenversion>`; die Daten liegen in `musikliste-daten-<version>`, alte werden nach erfolgreichem Update gelöscht. Neue Daten lädt die App selbst (Abschnitt 9.2), auch beim Zurückkehren in die App.
-20. **Einstellungsseite (Zahnrad oben rechts):** Schriftgröße (normal/groß/sehr groß), Hell/Dunkel/Automatisch, Farbwelt (Zeche = Logo-Farben, Standard; außerdem Blau, Grün, Petrol, Bordeaux, Orange, Violett, Graphit), Sortierung beim Start, Suchverhalten (Teilwörter/Wortanfang/ganze Wörter, Akzente gleich behandeln an/aus), Trefferanzeige (ausführlich/kompakt), Listen-Info mit „zuletzt geprüft“, „Jetzt auf neue Liste prüfen“, „Offline-Daten neu laden“, Zuletzt gesucht (anzeigen/löschen), Hilfe mit App-Version. Alles wird nur auf dem Gerät gespeichert (localStorage).
+20. **Einstellungen und Hilfe** sind eigene Seiten im Stil aufklappbarer Karten (Icon links, Pfeil rechts, Logo oben rechts, Zurück-Pfeil, Version unten). Einstellungen: Karten Anzeige, Suche, Zuletzt gesucht, Liste & Aktualisierung, darunter „Alle Einstellungen zurücksetzen“. Hilfe (Knopf „?“ neben dem Zahnrad): 6 Themen, das erste ist aufgeklappt. Inhalt der **Einstellungsseite (Zahnrad oben rechts):** Schriftgröße (normal/groß/sehr groß), Hell/Dunkel/Automatisch, Farbwelt (Zeche = Logo-Farben, Standard; außerdem Blau, Grün, Petrol, Bordeaux, Orange, Violett, Graphit), Sortierung beim Start, Suchverhalten (Teilwörter/Wortanfang/ganze Wörter, Akzente gleich behandeln an/aus), Trefferanzeige (ausführlich/kompakt), Listen-Info mit „zuletzt geprüft“, „Jetzt auf neue Liste prüfen“, „Offline-Daten neu laden“, Zuletzt gesucht (anzeigen/löschen), Hilfe mit App-Version. Alles wird nur auf dem Gerät gespeichert (localStorage).
 21. **„Anzahl Treffer pro Seite“** entfällt: Die Liste lädt beim Scrollen fortlaufend (virtuelles Rendern), Seiten gibt es nicht. Stattdessen gibt es die kompakte Anzeige.
 22. **Zuletzt gesucht** merkt sich bis zu 8 Suchen: nach Enter, beim Verlassen des Suchfelds, beim Öffnen eines Songs oder nach 2,5 s ohne Tippen (ab 2 Zeichen).
 23. **Offener Filterbereich:** Der Kopf scrollt dann mit (nicht fixiert), damit die Treffer auf kleinen Bildschirmen erreichbar bleiben.
