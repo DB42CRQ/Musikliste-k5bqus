@@ -53,6 +53,7 @@ jobs:
         id: fetch
         env:
           ONEDRIVE_PDF_URL: ${{ secrets.ONEDRIVE_PDF_URL }}
+          LISTE_DATEI: ${{ vars.LISTE_DATEI }}
         run: python tools/fetch_pdf.py --out downloads --state state.json
 
       - name: Entscheiden, ob gebaut und veröffentlicht wird
