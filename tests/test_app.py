@@ -32,6 +32,13 @@ def pnorm(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
+def snorm(s):
+    s = unicodedata.normalize("NFC", s.lower())
+    s = re.sub(r"['’‘`´ʼ.]", "", s)
+    s = re.sub(r"[^\w]|_", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def pidx(s):
     n = pnorm(s)
     if re.search("[äöüÄÖÜ]", s):
@@ -47,12 +54,21 @@ class Ref:
         self.rows = [(r[0], d["artists"][r[1]], d["albums"][r[2]], r[3]) for r in d["rows"]]
         self.n = [(pidx(s), pidx(a), pidx(b)) for s, a, b, _ in self.rows]
 
-    def count(self, q, scope="all", yr=None):
+    def count(self, q, scope="all", yr=None, mode="teil", strict=False):
         w = pnorm(q).split()
+        def has(f, x):
+            if mode == "teil":
+                return x in f
+            return re.search(r"(?:^| )" + re.escape(x) + (r"(?: |$)" if mode == "ganz" else ""), f) is not None
+        sw = snorm(q).split()
         c = 0
         for (s, a, b), r in zip(self.n, self.rows):
             f = {"all": s + " \x02 " + a + " \x02 " + b, "song": s, "artist": a, "album": b}[scope]
-            if all(x in f for x in w) and (yr is None or (r[3] and yr[0] <= r[3] <= yr[1])):
+            if all(has(f, x) for x in w) and (yr is None or (r[3] and yr[0] <= r[3] <= yr[1])):
+                if strict:
+                    g = {"all": snorm(r[0]) + " \x02 " + snorm(r[1]) + " \x02 " + snorm(r[2]), "song": snorm(r[0]), "artist": snorm(r[1]), "album": snorm(r[2])}[scope]
+                    if not all(has(g, x) for x in sw):
+                        continue
                 c += 1
         return c
 
@@ -397,6 +413,108 @@ async def main_async(a):
             await pg.screenshot(path=os.path.join(a.shots, f"06_detailkarte_{sfx}.png"))
             await ctx.close()
         check("Screenshots hell und dunkel erstellt (Hauptansicht, Suche, Filter, Interpreten, Detailkarte)", True, a.shots)
+
+        # ---------- Einstellungsseite
+        State.current = "A"
+        ctx = await new_ctx()
+        pg = await open_page(ctx)
+        num = lambda t: int(re.match(r"[\d.]+", t.strip()).group(0).replace(".", ""))
+        async def setting(key, val):
+            await pg.click(f'[data-setting="{key}"] button[data-value="{val}"]'); await pg.wait_for_timeout(80)
+        await pg.click("#setbtn"); await pg.wait_for_timeout(200)
+        logo_ok = await pg.evaluate("[...document.querySelectorAll('img.logo, img.set-logo')].every(i => i.complete && i.naturalWidth > 0)")
+        check("Einstellungen: Seite öffnet über das Zahnrad, Logo wird angezeigt", await pg.is_visible("#settings") and logo_ok)
+        await pg.screenshot(path=os.path.join(a.shots, "10_einstellungen_hell.png"))
+        info = await pg.evaluate("[...document.querySelectorAll('.info dd')].map(d => d.textContent)")
+        check("Einstellungen: Listen-Info (Stand, Songs, zuletzt geprüft, Version) und App-Version",
+              info[0] == "23.10.2025" and info[1] == "5.700" and info[2] != "noch nie" and info[3] == A["version"] and await pg.text_content("#i-app") == "test", info)
+        fs0 = await pg.evaluate("parseFloat(getComputedStyle(document.querySelector('.sample')).fontSize)")
+        await setting("font", "gross"); fs1 = await pg.evaluate("parseFloat(getComputedStyle(document.querySelector('.sample')).fontSize)")
+        await setting("font", "sehrgross"); fs2 = await pg.evaluate("parseFloat(getComputedStyle(document.querySelector('.sample')).fontSize)")
+        check("Schriftgröße normal → groß → sehr groß", fs0 < fs1 < fs2, f"{fs0} → {fs1} → {fs2} px")
+        await pg.screenshot(path=os.path.join(a.shots, "11_einstellungen_sehr_gross.png"))
+        await setting("font", "normal")
+        await setting("theme", "dunkel"); bg_d = await pg.evaluate("getComputedStyle(document.body).backgroundColor")
+        await pg.screenshot(path=os.path.join(a.shots, "10_einstellungen_dunkel.png"))
+        await setting("theme", "hell"); bg_h = await pg.evaluate("getComputedStyle(document.body).backgroundColor")
+        check("Hell/Dunkel fest einstellbar (unabhängig vom System)", bg_d == "rgb(29, 27, 22)" and bg_h == "rgb(243, 242, 238)", f"dunkel {bg_d}, hell {bg_h}")
+        accents = {}
+        for pal in ("zeche", "blau", "gruen", "petrol", "bordeaux", "orange", "violett", "graphit"):
+            await setting("palette", pal)
+            accents[pal] = await pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
+        check("Farbwelt: 8 Paletten mit unterschiedlicher Akzentfarbe", len(set(accents.values())) == 8, accents)
+        await setting("palette", "zeche"); await setting("theme", "auto")
+        await setting("sort", "artist")
+        await pg.click("#set-close"); await pg.wait_for_timeout(200)
+        first = await pg.evaluate("[...document.querySelectorAll('#list .row .sub')].slice(0,3).map(e => e.textContent.split(' · ')[0])")
+        await pg.reload(); await pg.wait_for_function("window.__ready === true")
+        kept = await pg.evaluate("[window.__ml.SET.sort, window.__ml.SET.palette, document.documentElement.dataset.palette]")
+        check("Sortierung beim Start = Interpret, Einstellungen bleiben nach Neuladen erhalten",
+              first and pnorm(first[0])[:1] == "a" and kept == ["artist", "zeche", "zeche"], f"{first}, {kept}")
+        await pg.click("#setbtn"); await setting("sort", "song")
+        for mode, q, scope in (("anfang", "moun", "all"), ("anfang", "ounta", "all"), ("ganz", "mountain", "all"), ("ganz", "moun", "all")):
+            await setting("match", mode); await pg.click("#set-close")
+            got = await search(pg, q, scope); exp = ref.count(q, scope, mode=mode)
+            check(f"Suchverhalten '{mode}': '{q}'", got == exp, f"erwartet {exp}, App {got}")
+            await pg.click("#setbtn")
+        await setting("match", "teil")
+        await pg.click("#set-accents"); await pg.click("#set-close")
+        g1 = await search(pg, "beyonce"); g2 = await search(pg, "beyoncé")
+        check("Akzente beachten: 'beyonce' findet nicht mehr 'Beyoncé', 'beyoncé' schon",
+              g1 == ref.count("beyonce", strict=True) and g2 == ref.count("beyoncé", strict=True) and g2 > 0 and g1 == 0, f"beyonce {g1}, beyoncé {g2}")
+        await pg.click("#setbtn"); await pg.click("#set-accents")
+        await setting("density", "kompakt"); await pg.click("#set-close")
+        await search(pg, "")
+        comp = await pg.evaluate("[document.querySelectorAll('#list .row.compact').length, document.querySelector('#list .row').offsetHeight]")
+        await pg.screenshot(path=os.path.join(a.shots, "12_trefferanzeige_kompakt.png"))
+        await pg.click("#setbtn"); await setting("density", "ausfuehrlich"); await pg.click("#set-close"); await pg.wait_for_timeout(100)
+        full_h = await pg.evaluate("document.querySelector('#list .row').offsetHeight")
+        check("Trefferanzeige kompakt: Zeilen in einer Zeile, niedriger als ausführlich", comp[0] > 0 and comp[1] < full_h, f"kompakt {comp[1]} px, ausführlich {full_h} px")
+        # Zuletzt gesucht
+        await pg.fill("#q", "hornsby"); await pg.press("#q", "Enter"); await pg.wait_for_timeout(150)
+        await pg.fill("#q", "gunners dream"); await pg.press("#q", "Enter"); await pg.wait_for_timeout(150)
+        await pg.fill("#q", ""); await pg.wait_for_timeout(200)
+        chips = await pg.eval_on_selector_all("#recent button", "e => e.map(x => x.textContent)")
+        await pg.screenshot(path=os.path.join(a.shots, "13_zuletzt_gesucht.png"))
+        await pg.click("#recent button >> nth=1"); await pg.wait_for_timeout(200)
+        q_after = await pg.input_value("#q")
+        await pg.click("#setbtn")
+        lst = await pg.eval_on_selector_all("#recent-list li", "e => e.map(x => x.textContent)")
+        await pg.click("#set-recent-clear")
+        lst2 = await pg.eval_on_selector_all("#recent-list li", "e => e.map(x => x.textContent)")
+        check("Zuletzt gesucht: Chips unter dem Suchfeld, antippen sucht erneut, Verlauf löschen",
+              chips[:2] == ["gunners dream", "hornsby"] and q_after == "hornsby" and lst[:2] == ["gunners dream", "hornsby"] and lst2 == [], f"{chips} → {q_after}; gelöscht: {lst2}")
+        # Prüfen und neu laden
+        await pg.click("#set-check"); await pg.wait_for_function("document.querySelector('#set-status').textContent !== 'Prüfe …'")
+        st1 = await pg.text_content("#set-status")
+        State.current = "B"
+        await pg.click("#set-check"); await pg.wait_for_function("!document.querySelector('#set-status').textContent.endsWith('…')")
+        st2 = await pg.text_content("#set-status"); cnt2 = await pg.text_content("#i-count")
+        await pg.click("#set-reload"); await pg.wait_for_function("!document.querySelector('#set-status').textContent.endsWith('…')")
+        st3 = await pg.text_content("#set-status")
+        await ctx.set_offline(True)
+        await pg.click("#set-check"); await pg.wait_for_timeout(200)
+        st4 = await pg.text_content("#set-status")
+        await ctx.set_offline(False)
+        check("'Jetzt auf neue Liste prüfen': aktuell / neue Liste / offline",
+              st1 == "Die Liste ist aktuell." and st2 == "Neue Liste geladen · Stand 15.01.2026" and cnt2 == "5.703" and st4.startswith("Keine Internetverbindung"),
+              f"'{st1}' | '{st2}' | '{st4}'")
+        check("'Offline-Daten neu laden' lädt die Liste komplett neu", st3 == "Offline-Daten neu geladen · 5.703 Songs · Stand 15.01.2026", st3)
+        await pg.click("#set-defaults")
+        d_ok = await pg.evaluate("JSON.stringify(window.__ml.SET)")
+        check("'Alle Einstellungen zurücksetzen'", json.loads(d_ok) == {"font": "normal", "theme": "auto", "palette": "zeche", "sort": "song", "match": "teil", "accents": True, "density": "ausfuehrlich", "recent": True}, d_ok)
+        await pg.click("#set-close")
+        await ctx.close()
+        State.current = "A"
+        # Paletten-Uebersicht (Screenshots)
+        for scheme in ("light", "dark"):
+            ctx = await new_ctx(scheme); pg = await open_page(ctx)
+            await pg.fill("#q", "great"); await pg.wait_for_timeout(250)
+            for pal in ("zeche", "blau", "bordeaux", "orange"):
+                await pg.evaluate("(p) => { document.documentElement.dataset.palette = p; }", pal)
+                await pg.wait_for_timeout(60)
+                await pg.screenshot(path=os.path.join(a.shots, f"14_farbwelt_{pal}_{'hell' if scheme == 'light' else 'dunkel'}.png"))
+            await ctx.close()
 
         # ---------- Layout
         lay = []

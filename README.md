@@ -12,6 +12,7 @@ Inbetriebnahme Schritt für Schritt: **ANLEITUNG_DENNIS.md**. Bedienung für das
 site/                       die App (wird auf GitHub Pages veröffentlicht)
   index.html app.js style.css sw.js manifest.webmanifest icon-180/192/512.png
   data.json version.json    entstehen im Lauf (nicht von Hand bearbeiten)
+  logo.png                  Logo in Kopfzeile und Einstellungen (einfach durch eine eigene logo.png ersetzen)
 tools/
   fetch_pdf.py              holt die Datei aus OneDrive (Ordner- oder Datei-Link), vergleicht SHA-256 mit state.json
   build_data.py             PDF/CSV/XLSX → data.json + version.json + parse_report.md, mit Qualitätstor
@@ -64,11 +65,17 @@ Wo das Konzept offen war, gilt die einfachste robuste Wahl:
 8. **Überlaufender Text in der Jahr-Spalte:** In der Jahr-Spalte gilt nur eine vierstellige Zahl als Jahr; andere Wörter dort gehören zum Album (Parser-Verfeinerung nach Test mit synthetischer PDF).
 9. **Qualitätstor zusätzlich:** jede Seite hat den Spaltenkopf; Seitenfuß „Seite N von M“ vollständig; die letzte Seite darf weniger als 25 Zeilen haben; Stand-Datum muss gefunden werden; im Lauf mindestens 100 Zeilen (schützt vor leeren Dateien).
 10. **Datei-Link-Varianten** akzeptieren außer PDF (> 100 KB, mit `%%EOF` am Ende, sonst gilt der Download als abgebrochen) auch CSV (Kopfzeile mit Songtitel/Interpret) und XLSX.
-11. **Ordner-Listing:** Download über `@content.downloadUrl` aus dem Listing, sonst über `drives/<id>/items/<id>/content`. Gibt das Listing keinen Ordner zurück, werden die drei Datei-Varianten probiert.
-12. **Stand bei CSV/XLSX:** Änderungsdatum in OneDrive (Ordner-Listing), beim Datei-Link der `Last-Modified`-Kopf, sonst das Datum des Laufs.
-13. **Fehlercodes:** Jede Log-Meldung hat einen Code (`[I..]` Info, `[W..]` Warnung, `[E..]` Fehler), erklärt in ANLEITUNG_DENNIS.md.
-14. **Tippfehler-Vorschlag** („Meintest du …?“) ist eingebaut, weil er ohne Mehraufwand stabil lief.
-15. **Referenzseiten 1452/1453:** Das Foto lag nicht vor. Die Testdatei bildet diese Seiten als Seite 1 und 2 nach. Die Referenz (`tests/referenz_seiten_1452_1453.json`) stammt aus der Test-CSV, mit der in der PDF sichtbaren Kürzung „raritie“; sie wird nur beim Entwickeln geprüft (`--reference`), nicht im Lauf.
-16. **PDF vs. CSV:** Beide ergeben 5.700 Zeilen. 5.699 Zeilen sind identisch; in einer Zeile ist der Albumtitel in der PDF gekürzt („…oddities and raritie“), die CSV hat den vollen Text („…rarities“). Nach Konzept werden Kürzungen der PDF unverändert übernommen und nicht ergänzt.
-17. **Service Worker:** Cache-Name `musikliste-app-<Commit>-<Datenversion>`; die Daten liegen in `musikliste-daten-<version>`, alte werden nach erfolgreichem Update gelöscht. Neue Daten lädt die App selbst (Abschnitt 9.2), auch beim Zurückkehren in die App.
-18. **Action-Versionen:** checkout@v5, setup-python@v6, upload-artifact@v4, configure-pages@v5, upload-pages-artifact@v4, deploy-pages@v4.
+11. **Neues OneDrive-Verfahren (nach dem ersten Echtlauf ergänzt):** Das alte API `api.onedrive.com/v1.0/shares` antwortet bei privaten Konten mit 401 (`UnauthenticatedVroomException`). Darum holt `fetch_pdf.py` wie die OneDrive-Webseite ein anonymes Sitzungs-Token (`api-badgerp.svc.ms`) und fragt `my.microsoftpersonalcontent.com/_api/v2.0/shares/u!…` ab: beim Ordner-Link zuerst, beim Datei-Link als zusätzliche Variante V4. Das Token wird nie ausgegeben. Es ist kein offiziell dokumentierter Weg; ändert Microsoft ihn, bleibt die Notlösung `manual/liste.pdf`.
+12. **Ordner-Listing:** Download über `@content.downloadUrl` aus dem Listing, sonst über `drives/<id>/items/<id>/content`. Gibt das Listing keinen Ordner zurück, werden die drei Datei-Varianten probiert.
+13. **Stand bei CSV/XLSX:** Änderungsdatum in OneDrive (Ordner-Listing), beim Datei-Link der `Last-Modified`-Kopf, sonst das Datum des Laufs.
+14. **Fehlercodes:** Jede Log-Meldung hat einen Code (`[I..]` Info, `[W..]` Warnung, `[E..]` Fehler), erklärt in ANLEITUNG_DENNIS.md.
+15. **Tippfehler-Vorschlag** („Meintest du …?“) ist eingebaut, weil er ohne Mehraufwand stabil lief.
+16. **Referenzseiten 1452/1453:** Das Foto lag nicht vor. Die Testdatei bildet diese Seiten als Seite 1 und 2 nach. Die Referenz (`tests/referenz_seiten_1452_1453.json`) stammt aus der Test-CSV, mit der in der PDF sichtbaren Kürzung „raritie“; sie wird nur beim Entwickeln geprüft (`--reference`), nicht im Lauf.
+17. **PDF vs. CSV:** Beide ergeben 5.700 Zeilen. 5.699 Zeilen sind identisch; in einer Zeile ist der Albumtitel in der PDF gekürzt („…oddities and raritie“), die CSV hat den vollen Text („…rarities“). Nach Konzept werden Kürzungen der PDF unverändert übernommen und nicht ergänzt.
+18. **Service Worker:** Cache-Name `musikliste-app-<Commit>-<Datenversion>`; die Daten liegen in `musikliste-daten-<version>`, alte werden nach erfolgreichem Update gelöscht. Neue Daten lädt die App selbst (Abschnitt 9.2), auch beim Zurückkehren in die App.
+20. **Einstellungsseite (Zahnrad oben rechts):** Schriftgröße (normal/groß/sehr groß), Hell/Dunkel/Automatisch, Farbwelt (Zeche = Logo-Farben, Standard; außerdem Blau, Grün, Petrol, Bordeaux, Orange, Violett, Graphit), Sortierung beim Start, Suchverhalten (Teilwörter/Wortanfang/ganze Wörter, Akzente gleich behandeln an/aus), Trefferanzeige (ausführlich/kompakt), Listen-Info mit „zuletzt geprüft“, „Jetzt auf neue Liste prüfen“, „Offline-Daten neu laden“, Zuletzt gesucht (anzeigen/löschen), Hilfe mit App-Version. Alles wird nur auf dem Gerät gespeichert (localStorage).
+21. **„Anzahl Treffer pro Seite“** entfällt: Die Liste lädt beim Scrollen fortlaufend (virtuelles Rendern), Seiten gibt es nicht. Stattdessen gibt es die kompakte Anzeige.
+22. **Zuletzt gesucht** merkt sich bis zu 8 Suchen: nach Enter, beim Verlassen des Suchfelds, beim Öffnen eines Songs oder nach 2,5 s ohne Tippen (ab 2 Zeichen).
+23. **Offener Filterbereich:** Der Kopf scrollt dann mit (nicht fixiert), damit die Treffer auf kleinen Bildschirmen erreichbar bleiben.
+24. **App-Version** in der Hilfe = Commit des Laufs (von `prepare_site.py` eingetragen).
+19. **Action-Versionen:** checkout@v5, setup-python@v6, upload-artifact@v4, configure-pages@v5, upload-pages-artifact@v4, deploy-pages@v4.

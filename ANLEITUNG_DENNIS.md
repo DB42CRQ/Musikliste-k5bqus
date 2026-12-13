@@ -141,11 +141,15 @@ Der OneDrive-Link steht **nie** im Log. Du kannst Logs also gefahrlos weitergebe
 | `[I21]` | Ordner erkannt, Liste der Dateien mit Größe und Änderungsdatum. | Prüfen, ob die neueste Export-Datei dabei ist. |
 | `[I22]` | Diese Datei wurde gewählt (neueste; bei < 10 min Abstand CSV vor Excel vor PDF). | Falls die falsche gewählt wird: alte Exporte aus dem Ordner löschen. |
 | `[E21]` | **Ordner enthält keine .pdf, .csv oder .xlsx.** | Vater soll in den freigegebenen Ordner exportieren. |
+| `[I25]` | Anonymes Sitzungs-Token („Badger“) für das neue OneDrive-Verfahren erhalten. | Info. |
+| `[W25]` | Token nicht erhalten (HTTP-Status dahinter). Dann bleiben nur die alten Wege, die bei vielen privaten Konten mit 401 scheitern. | Lauf später wiederholen. Bleibt es: Notlösung `manual/liste.pdf` und mir das Log schicken. |
+| `[I26]` | 1drv.ms-Kurzlink aufgelöst, mit oder ohne „redeem-Code“. | Info. |
 | `[W23]` / `[E22]` | Datei im Ordner gefunden, Download klappt nicht. | Lauf später wiederholen; bleibt es, Ordner neu freigeben. |
 | `[I24]` | Kein Ordner-Listing möglich, Link wird als Datei-Link behandelt. | Normal bei einem Datei-Link. Bei einem Ordner-Link: siehe `[E30]`. |
 | `[W30]` | Ein Versuch einer Variante ist fehlgeschlagen (Variante, Versuch x/3, HTTP-Status, Antwortart, Weiterleitungen). | Nur Info, solange danach `[I31]` kommt. |
-| `[I31]` | **Erfolgreich** mit V1, V2 oder V3. | Alles gut. Merke dir die Variante. |
+| `[I31]` | **Erfolgreich** mit V1, V2, V3 oder V4 (V4 = neues Verfahren für private Konten). | Alles gut. |
 | `[E30]` | **Keine Variante hat eine Datei geliefert.** Darunter je Variante die letzte Antwort. | Siehe „Antwortarten“. Wenn nichts hilft: Notlösung `manual/liste.pdf`. |
+| `[E31]` | Muster „Anmeldeseite + HTTP 401“. | Link in einem **privaten Browserfenster** öffnen (Edge: Strg+Umschalt+N). Fragt OneDrive nach einer Anmeldung, ist die Freigabe nicht „Jeder mit dem Link“: neu freigeben (Schritt 4), Secret ersetzen. Zeigt das Fenster den Ordner ohne Anmeldung, liegt es am Abruf: Log schicken. |
 | `[I40]` | Datei geladen: Typ, Größe, SHA-256. | Info. |
 | `[I41]` | **Geändert**, die Liste wird neu gebaut. | Info. |
 | `[I42]` | **Unverändert**, es wird nichts veröffentlicht. | Alles gut, grüner Lauf. |
@@ -157,7 +161,7 @@ Der OneDrive-Link steht **nie** im Log. Du kannst Logs also gefahrlos weitergebe
 |---|---|---|
 | `HTML-Anmeldeseite` | OneDrive verlangt eine Anmeldung. Der Link ist nicht „Jeder mit dem Link“ oder wurde widerrufen. | Schritt 4 wiederholen: Linkeinstellung **Jeder**, **Kann anzeigen**. Neuen Link ins Secret. |
 | `HTML-Seite (Vorschau statt Datei)` | OneDrive zeigt die Vorschau-Webseite statt der Datei. Bei V1 mit privaten Links häufig. | Normal, wenn V2 oder V3 danach klappt. |
-| `HTTP 401` / `Fehler-JSON (code=unauthenticated …)` | Die OneDrive-Schnittstelle lässt anonyme Abrufe nicht zu. | Neuen Link „Jeder mit dem Link“ erzeugen. Hilft das nicht: Datei-Link der PDF statt Ordner-Link probieren; zuletzt Notlösung. |
+| `HTTP 401` / `Fehler-JSON (code=unauthenticated … UnauthenticatedVroomException)` | Beim **alten** Verfahren (api.onedrive.com) normal: Microsoft lässt dort bei vielen privaten Konten keine anonymen Abrufe mehr zu. Das neue Verfahren (`[I25]`, „privat neu“, V4) übernimmt dann. | Nur ein Problem, wenn auch „privat neu“/V4 scheitert, siehe `[E31]`. |
 | `HTTP 403` | Zugriff verweigert (Freigabe entfernt oder eingeschränkt). | Freigabe prüfen, neu teilen. |
 | `HTTP 404` / `itemNotFound` | Link oder Datei gibt es nicht mehr (z. B. Datei gelöscht und neu angelegt). | Neu teilen, Secret aktualisieren. Künftig Datei **ersetzen**, nicht löschen. |
 | `HTTP 429` / `HTTP 5xx` | OneDrive überlastet oder gestört. | Nichts tun, der nächste Lauf in 6 Stunden versucht es erneut. |

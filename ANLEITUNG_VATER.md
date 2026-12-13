@@ -20,6 +20,13 @@
 - **Song antippen:** zeigt alles groß. Dort gibt es „Mehr von diesem Interpreten“ und „Ganzes Album“.
 - **Zurücksetzen** löscht alle Filter.
 
+## Einstellungen (Zahnrad oben rechts)
+
+- **Schriftgröße:** normal, groß oder sehr groß.
+- **Hell oder dunkel** und die **Farbwelt** der App.
+- **Jetzt auf neue Liste prüfen:** holt sofort die neueste Liste.
+- **Hilfe** steht ganz unten.
+
 ## Neue Liste
 
 Exportiere die Liste wie bisher in den OneDrive-Ordner **Musikliste**.

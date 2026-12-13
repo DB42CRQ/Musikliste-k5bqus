@@ -16,15 +16,32 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
+<script>
+  // Einstellungen vor dem ersten Zeichnen anwenden (kein Aufblitzen der falschen Farben)
+  (function () {
+    try {
+      var e = JSON.parse(localStorage.getItem("musikliste-einstellungen") || "{}");
+      var d = document.documentElement;
+      d.dataset.theme = e.theme || "auto";
+      d.dataset.palette = e.palette || "zeche";
+      d.dataset.font = e.font || "normal";
+      d.dataset.density = e.density || "ausfuehrlich";
+    } catch (x) {}
+  })();
+</script>
 </head>
 <body>
 <header id="top">
   <div class="bar">
+    <img src="logo.png" class="logo" alt="" width="40" height="40">
     <h1>Musikliste</h1>
     <div class="seg seg-view" role="tablist" aria-label="Ansicht">
       <button type="button" data-view="songs" aria-pressed="true">Songs</button>
       <button type="button" data-view="artists" aria-pressed="false">Interpreten</button>
     </div>
+    <button type="button" id="setbtn" class="iconbtn" aria-label="Einstellungen" title="Einstellungen">
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+    </button>
   </div>
   <div id="stand" class="stand" aria-live="polite">Liste wird geladen …</div>
   <div class="searchwrap">
@@ -33,6 +50,7 @@
            placeholder="Suchen: Song, Interpret, Album" aria-label="Suchen">
     <button type="button" id="qclear" class="qclear" aria-label="Suchtext löschen" hidden>✕</button>
   </div>
+  <div id="recent" class="recent" hidden></div>
   <div class="seg seg-scope" role="group" aria-label="Suchbereich">
     <button type="button" data-scope="all" aria-pressed="true">Alles</button>
     <button type="button" data-scope="song" aria-pressed="false">Songtitel</button>
@@ -88,6 +106,107 @@
 </main>
 
 <div id="toast" class="toast" role="status" hidden></div>
+
+<div id="settings" class="settings" role="dialog" aria-modal="true" aria-labelledby="set-title" hidden>
+  <div class="set-head">
+    <button type="button" id="set-close" class="btn btn-back">‹ Fertig</button>
+    <h2 id="set-title">Einstellungen</h2>
+    <img src="logo.png" class="set-logo" alt="Logo" width="48" height="48">
+  </div>
+  <div class="set-body">
+    <section>
+      <h3>Schriftgröße</h3>
+      <div class="seg" data-setting="font" role="group" aria-label="Schriftgröße">
+        <button type="button" data-value="normal">Normal</button>
+        <button type="button" data-value="gross">Groß</button>
+        <button type="button" data-value="sehrgross">Sehr groß</button>
+      </div>
+      <p class="sample">Beispiel: The Good Life · Hornsby, Bruce</p>
+    </section>
+    <section>
+      <h3>Hell oder dunkel</h3>
+      <div class="seg" data-setting="theme" role="group" aria-label="Hell oder dunkel">
+        <button type="button" data-value="auto">Automatisch</button>
+        <button type="button" data-value="hell">Hell</button>
+        <button type="button" data-value="dunkel">Dunkel</button>
+      </div>
+    </section>
+    <section>
+      <h3>Farbwelt</h3>
+      <div class="palettes" data-setting="palette" role="group" aria-label="Farbwelt">
+        <button type="button" data-value="zeche"><span class="sw" style="background:#7dc38d;box-shadow:inset 0 0 0 5px #26231c"></span>Zeche</button>
+        <button type="button" data-value="blau"><span class="sw" style="background:#2b62a8"></span>Blau</button>
+        <button type="button" data-value="gruen"><span class="sw" style="background:#2e7d4f"></span>Grün</button>
+        <button type="button" data-value="petrol"><span class="sw" style="background:#0e7c86"></span>Petrol</button>
+        <button type="button" data-value="bordeaux"><span class="sw" style="background:#9b2c4b"></span>Bordeaux</button>
+        <button type="button" data-value="orange"><span class="sw" style="background:#b45309"></span>Orange</button>
+        <button type="button" data-value="violett"><span class="sw" style="background:#6b46c1"></span>Violett</button>
+        <button type="button" data-value="graphit"><span class="sw" style="background:#3f4652"></span>Graphit</button>
+      </div>
+    </section>
+    <section>
+      <h3>Sortierung beim Start</h3>
+      <div class="seg" data-setting="sort" role="group" aria-label="Sortierung beim Start">
+        <button type="button" data-value="song">Songtitel</button>
+        <button type="button" data-value="artist">Interpret</button>
+        <button type="button" data-value="year">Jahr</button>
+      </div>
+    </section>
+    <section>
+      <h3>Suchverhalten</h3>
+      <div class="seg" data-setting="match" role="group" aria-label="Suchverhalten">
+        <button type="button" data-value="teil">Teilwörter</button>
+        <button type="button" data-value="anfang">Wortanfang</button>
+        <button type="button" data-value="ganz">Ganze Wörter</button>
+      </div>
+      <p class="hint" id="match-hint"></p>
+      <label class="toggle"><input type="checkbox" id="set-accents"> <span>Akzente und Umlaute gleich behandeln (é = e, ü = u)</span></label>
+    </section>
+    <section>
+      <h3>Trefferanzeige</h3>
+      <div class="seg" data-setting="density" role="group" aria-label="Trefferanzeige">
+        <button type="button" data-value="ausfuehrlich">Ausführlich</button>
+        <button type="button" data-value="kompakt">Kompakt</button>
+      </div>
+      <p class="hint">Ausführlich: Song, Interpret, Album und Jahr. Kompakt: Song und Interpret in einer Zeile, mehr Treffer auf einen Blick.</p>
+    </section>
+    <section>
+      <h3>Liste</h3>
+      <dl class="info">
+        <dt>Stand der Liste</dt><dd id="i-stand">–</dd>
+        <dt>Songs</dt><dd id="i-count">–</dd>
+        <dt>Zuletzt geprüft</dt><dd id="i-checked">–</dd>
+        <dt>Datenversion</dt><dd id="i-version">–</dd>
+      </dl>
+      <div class="set-buttons">
+        <button type="button" id="set-check" class="btn btn-primary">Jetzt auf neue Liste prüfen</button>
+        <button type="button" id="set-reload" class="btn">Offline-Daten neu laden</button>
+      </div>
+      <p class="hint" id="set-status" aria-live="polite"></p>
+    </section>
+    <section>
+      <h3>Zuletzt gesucht</h3>
+      <label class="toggle"><input type="checkbox" id="set-recent"> <span>Letzte Suchen unter dem Suchfeld anzeigen</span></label>
+      <ul id="recent-list" class="recent-list"></ul>
+      <button type="button" id="set-recent-clear" class="btn">Verlauf löschen</button>
+    </section>
+    <section>
+      <h3>Hilfe</h3>
+      <div class="help">
+        <p><b>Suchen:</b> Tipp oben ins Suchfeld, zum Beispiel „hornsby“ oder „good life“. Die Treffer kommen sofort. Mehrere Wörter in beliebiger Reihenfolge gehen auch.</p>
+        <p><b>Alles · Songtitel · Interpret · Album:</b> legt fest, wo gesucht wird.</p>
+        <p><b>Filter:</b> Anfangsbuchstabe (von Songtitel oder Interpret), Jahrzehnte und „Jahr von–bis“. Nochmal antippen hebt einen Filter auf. „Zurücksetzen“ löscht alles.</p>
+        <p><b>Interpreten:</b> oben umschalten. Ein Interpret zeigt alle seine Songs.</p>
+        <p><b>Song antippen:</b> zeigt alles groß, mit „Mehr von diesem Interpreten“ und „Ganzes Album“.</p>
+        <p><b>Ohne Internet:</b> Die App funktioniert offline. Eine neue Liste kommt von selbst, wenn du sie mit Internet öffnest.</p>
+      </div>
+      <p class="hint">App-Version <span id="i-app">–</span></p>
+    </section>
+    <section>
+      <button type="button" id="set-defaults" class="btn">Alle Einstellungen zurücksetzen</button>
+    </section>
+  </div>
+</div>
 
 <div id="detail" class="overlay" hidden>
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="d-song">

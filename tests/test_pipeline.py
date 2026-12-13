@@ -131,6 +131,8 @@ def main():
     srv = subprocess.Popen([PY, os.path.join(HERE, "mock_onedrive.py"), str(port), cfgp])
     time.sleep(0.8)
     env = {"ONEDRIVE_PDF_URL": secret, "ONEDRIVE_API_BASE": f"http://127.0.0.1:{port}/v1.0",
+           "ONEDRIVE_BADGER_TOKEN_URL": f"http://127.0.0.1:{port}/badger/token",
+           "ONEDRIVE_PERSONAL_CONTENT_BASE": f"http://127.0.0.1:{port}/pc/_api/v2.0",
            "FETCH_RETRY_PAUSE": "0.1", "GITHUB_OUTPUT": f"{W}/gh_out.txt"}
     import base64
     sid = "u!" + base64.urlsafe_b64encode(secret.encode()).decode().rstrip("=")
@@ -174,8 +176,29 @@ def main():
         c, o, leak = fetch(extra={"ONEDRIVE_PDF_URL": "Link: 1drv.ms/f/xyz"}, name="kaputtes_secret")
         check("Downloader: Secret ist kein Link → [E11], Exit 10", c == 10 and "[E11]" in o)
 
-        # Ordner-Modus
+        # Neues Verfahren (Badger) - nachgestellt nach dem ersten Echtlauf bei Dennis:
+        # altes API 401, V1 Anmeldeseite, V3 404
         os.makedirs(f"{W}/ordner", exist_ok=True)
+        shutil.copy(syn, f"{W}/ordner/Musikliste.pdf")
+        cfg(v1="login", v3="404", classic_401=True, badger="ok", pc_folder=True,
+            folder=[{"name": "Musikliste.pdf", "file": f"{W}/ordner/Musikliste.pdf", "modified": "2025-10-23T10:05:00Z"}])
+        c, o, leak = fetch(name="badger_ordner")
+        check("Wie Dennis' Echtlauf (altes API 401, V1 Anmeldeseite, V3 404) mit Ordner-Link: neues Verfahren (Badger) lädt die Datei",
+              c == 0 and "[I25]" in o and "Gewählt: Musikliste.pdf" in o and not leak and "TOK123" not in o,
+              [l.split("] ", 2)[-1] for l in o.splitlines() if "[I20]" in l][:2])
+        cfg(v1="login", v3="404", classic_401=True, badger="ok", pc="pdf")
+        c, o, leak = fetch(name="badger_datei")
+        check("Datei-Link, altes API 401: Variante V4 (Badger) lädt die PDF",
+              c == 0 and "Erfolgreich mit V4" in o and not leak, [l.split("] ", 2)[-1] for l in o.splitlines() if "[I31]" in l])
+        cfg(v1="login", v3="404", classic_401=True, badger="fail", pc="pdf")
+        c, o, leak = fetch(name="badger_kein_token")
+        check("Kein Badger-Token: klare Meldung [W25], dann [E30]/[E31] mit Prüfhinweis, Exit 11",
+              c == 11 and "[W25]" in o and "[E31]" in o and not leak, [l.split("] ", 2)[-1][:120] for l in o.splitlines() if "[W25]" in l or "[E31]" in l])
+        cfg(v1="login", v3="404", classic_401=True, badger="ok", pc="login")
+        c, o, leak = fetch(name="badger_anmeldung")
+        check("Badger-Token ok, aber Freigabe verlangt Anmeldung: Exit 11, Hinweis [E31]", c == 11 and "[E31]" in o and not leak)
+
+        # Ordner-Modus
         shutil.copy(syn, f"{W}/ordner/Musikliste.pdf"); shutil.copy(f"{W}/syn.csv", f"{W}/ordner/Musikliste.csv")
         cfg(folder=[{"name": "Musikliste.pdf", "file": f"{W}/ordner/Musikliste.pdf", "modified": "2025-10-23T10:05:00Z"},
                     {"name": "Musikliste.csv", "file": f"{W}/ordner/Musikliste.csv", "modified": "2025-10-23T10:00:00Z"},

@@ -149,15 +149,30 @@
       aRank, artistCount, artistOrder, buildMs: ms, vocab: null };
   }
 
+  // ------------------------------------------------------------------ Einstellungen
+  const APP_VERSION = "dev"; // wird im GitHub-Lauf durch den Commit ersetzt
+  const LS_SET = "musikliste-einstellungen", LS_RECENT = "musikliste-zuletzt", LS_CHECKED = "musikliste-geprueft";
+  const SET_DEFAULT = { font: "normal", theme: "auto", palette: "zeche", sort: "song", match: "teil", accents: true, density: "ausfuehrlich", recent: true };
+  let SET = Object.assign({}, SET_DEFAULT);
+  try { Object.assign(SET, JSON.parse(localStorage.getItem(LS_SET) || "{}")); } catch (e) { /* egal */ }
+  function applySettings() {
+    const d = document.documentElement;
+    d.dataset.theme = SET.theme; d.dataset.palette = SET.palette; d.dataset.font = SET.font; d.dataset.density = SET.density;
+    const dark = SET.theme === "dunkel" || (SET.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = dark ? "#101317" : "#f4f6fa"; m.removeAttribute("media"); });
+  }
+  function saveSettings() { try { localStorage.setItem(LS_SET, JSON.stringify(SET)); } catch (e) { /* egal */ } }
+
   // ------------------------------------------------------------------ Zustand
   const DEFAULT = { q: "", scope: "all", sort: "song", letterBy: "song", letter: -1, decades: [], yfrom: "", yto: "", view: "songs" };
+  DEFAULT.sort = SET.sort;
   let S = Object.assign({}, DEFAULT);
   try { Object.assign(S, JSON.parse(sessionStorage.getItem(LS_STATE) || "{}")); } catch (e) { /* egal */ }
   let sub = null; // {type:'artist'|'album', id, from:'songs'|'artists'}
   const saveState = () => { try { sessionStorage.setItem(LS_STATE, JSON.stringify(S)); } catch (e) { /* egal */ } };
 
   const filtersActive = () => S.letter >= 0 || S.decades.length > 0 || S.yfrom !== "" || S.yto !== "";
-  const anythingActive = () => filtersActive() || S.q.trim() !== "" || S.scope !== "all" || S.sort !== "song";
+  const anythingActive = () => filtersActive() || S.q.trim() !== "" || S.scope !== "all" || S.sort !== SET.sort;
 
   // ------------------------------------------------------------------ Suche
   function queryWords() { return norm(S.q).split(" ").filter(Boolean); }
@@ -176,8 +191,35 @@
     };
   }
 
+  // Suchverhalten: Teilwort (ueberall), Wortanfang oder ganzes Wort
+  function has(s, w, mode) {
+    let p = s.indexOf(w);
+    if (mode === "teil") return p !== -1;
+    while (p !== -1) {
+      if ((p === 0 || s.charCodeAt(p - 1) === 32) &&
+          (mode !== "ganz" || p + w.length === s.length || s.charCodeAt(p + w.length) === 32)) return true;
+      p = s.indexOf(w, p + 1);
+    }
+    return false;
+  }
+  // "Akzente beachten": zusaetzliche Pruefung ohne Akzent-Entfernung (é ist dann nicht e)
+  function strictNorm(s) {
+    return s.toLowerCase().normalize("NFC").replace(/['’‘`´ʼ.]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  }
+  let strictA = null, strictB = null;
+  function strictOk(i, sw, scope) {
+    if (!strictA) { strictA = D.artists.map(strictNorm); strictB = D.albums.map(strictNorm); }
+    const I = IDX;
+    const f = scope === "song" ? strictNorm(I.song[i]) : scope === "artist" ? strictA[I.ai[i]] : scope === "album" ? strictB[I.bi[i]]
+      : strictNorm(I.song[i]) + " \u0002 " + strictA[I.ai[i]] + " \u0002 " + strictB[I.bi[i]];
+    for (const w of sw) if (!has(f, w, SET.match)) return false;
+    return true;
+  }
+
   function search() {
     const t0 = performance.now();
+    const mode = SET.match;
+    const sw = SET.accents ? null : strictNorm(S.q).split(" ").filter(Boolean);
     const I = IDX, words = queryWords();
     const field = S.scope === "song" ? I.nS : S.scope === "all" ? I.all : null;
     const order = I.order[S.sort];
@@ -192,7 +234,7 @@
       okSet = new Uint8Array(src.length);
       outer: for (let j = 0; j < src.length; j++) {
         const s = src[j];
-        for (let w = 0; w < words.length; w++) if (s.indexOf(words[w]) === -1) continue outer;
+        for (let w = 0; w < words.length; w++) if (!has(s, words[w], mode)) continue outer;
         okSet[j] = 1;
       }
     }
@@ -205,8 +247,9 @@
         if (okSet) { if (!okSet[S.scope === "artist" ? ai[i] : bi[i]]) continue; }
         else {
           const s = field[i];
-          for (let w = 0; w < wn; w++) if (s.indexOf(words[w]) === -1) continue outer2;
+          for (let w = 0; w < wn; w++) if (!has(s, words[w], mode)) continue outer2;
         }
+        if (sw && sw.length && !strictOk(i, sw, S.scope)) continue;
       }
       out[k++] = i;
     }
@@ -223,7 +266,7 @@
       if (S.letter >= 0 && I.aLetter[a] !== S.letter) continue;
       const s = I.nA[a];
       let ok = true;
-      for (const w of words) if (s.indexOf(w) === -1) { ok = false; break; }
+      for (const w of words) if (!has(s, w, SET.match)) { ok = false; break; }
       if (ok) out.push(a);
     }
     return { res: out, words };
@@ -353,6 +396,10 @@
     const wB = sc === "all" || sc === "album" ? words : [];
     const a = artistDisplay(D.artists[I.ai[i]]), b = D.albums[I.bi[i]];
     const y = I.yr[i] ? String(I.yr[i]) : "";
+    if (SET.density === "kompakt") {
+      return '<div class="row compact" role="listitem" data-i="' + i + '"><div class="song">' + highlight(I.song[i], wS) +
+        ' <span class="inl">· ' + highlight(a, wA) + '</span></div><div class="yr">' + y + "</div></div>";
+    }
     return '<div class="row" role="listitem" data-i="' + i + '"><div class="song">' + highlight(I.song[i], wS) +
       '</div><div class="sub">' + highlight(a, wA) + (b ? " · " + highlight(b, wB) : "") +
       '</div><div class="yr">' + y + "</div></div>";
@@ -417,6 +464,7 @@
     if (!IDX) return;
     saveState();
     syncControls();
+    renderRecent();
     elEmpty.hidden = true;
     if (sub) return;
     if (S.view === "artists") {
@@ -437,8 +485,32 @@
     requestAnimationFrame(() => (S.view === "artists" ? vArtists : vSongs).update());
   }
 
+  // Zuletzt gesucht
+  let RECENT = [];
+  try { RECENT = JSON.parse(localStorage.getItem(LS_RECENT) || "[]"); } catch (e) { RECENT = []; }
+  function remember(q) {
+    q = (q || "").trim();
+    if (q.length < 2 || !SET.recent) return;
+    RECENT = [q].concat(RECENT.filter((x) => x.toLowerCase() !== q.toLowerCase())).slice(0, 8);
+    try { localStorage.setItem(LS_RECENT, JSON.stringify(RECENT)); } catch (e) { /* egal */ }
+    renderRecent();
+  }
+  function renderRecent() {
+    const el = $("recent");
+    const show = SET.recent && RECENT.length && !S.q.trim() && !sub;
+    el.hidden = !show;
+    if (show) {
+      el.innerHTML = '<span class="rlabel">Zuletzt:</span>' + RECENT.map((q, k) => '<button type="button" data-k="' + k + '">' + esc(q) + "</button>").join("");
+    }
+    const list = $("recent-list");
+    if (list) list.innerHTML = RECENT.map((q) => "<li>" + esc(q) + "</li>").join("");
+  }
+  let remT = 0;
+
   let deb = 0;
   function onInput() {
+    clearTimeout(remT);
+    remT = setTimeout(() => remember(S.q), 2500);
     clearTimeout(deb);
     S.q = $("q").value;
     deb = setTimeout(refresh, 80);
@@ -476,6 +548,7 @@
   let detailIdx = -1;
   function openDetail(i) {
     detailIdx = i;
+    remember(S.q);
     const I = IDX;
     $("d-song").textContent = I.song[i];
     $("d-artist").textContent = artistDisplay(D.artists[I.ai[i]]) || "–";
@@ -498,9 +571,107 @@
     $("stand").textContent = "Liste vom " + (D.stand || "?") + " · " + fmt(D.rows.length) + " Songs";
   }
 
+  // ------------------------------------------------------------------ Einstellungsseite
+  const MATCH_HINT = {
+    teil: "„ounta“ findet auch „Mountain“ (Wortteile überall).",
+    anfang: "„moun“ findet „Mountain“, „ounta“ nicht (Wörter, die so anfangen).",
+    ganz: "„mountain“ findet nur das ganze Wort, „moun“ nicht.",
+  };
+  function fmtTime(ts) {
+    if (!ts) return "noch nie";
+    const d = new Date(ts);
+    return d.toLocaleDateString("de-DE") + ", " + d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " Uhr";
+  }
+  function syncSettings() {
+    document.querySelectorAll("[data-setting]").forEach((g) => {
+      const key = g.dataset.setting;
+      g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.value === SET[key])));
+    });
+    $("set-accents").checked = !!SET.accents;
+    $("set-recent").checked = !!SET.recent;
+    $("match-hint").textContent = MATCH_HINT[SET.match] || "";
+    $("i-stand").textContent = D ? (D.stand || "?") : "–";
+    $("i-count").textContent = D ? fmt(D.rows.length) : "–";
+    $("i-checked").textContent = fmtTime(+localStorage.getItem(LS_CHECKED) || 0);
+    $("i-version").textContent = D ? D.version : "–";
+    $("i-app").textContent = APP_VERSION;
+    renderRecent();
+  }
+  let settingsScroll = 0;
+  function openSettings() {
+    settingsScroll = window.scrollY;
+    syncSettings();
+    $("set-status").textContent = "";
+    $("settings").hidden = false;
+    $("settings").scrollTop = 0;
+  }
+  function closeSettings() {
+    $("settings").hidden = true;
+    refresh(true);
+    requestAnimationFrame(() => window.scrollTo({ top: settingsScroll, behavior: "auto" }));
+  }
+  function changeSetting(key, val) {
+    SET[key] = val;
+    saveSettings(); applySettings();
+    if (key === "sort") S.sort = val;
+    if (key === "match" || key === "accents") { strictA = null; }
+    syncSettings();
+  }
+  function wireSettings() {
+    $("setbtn").addEventListener("click", openSettings);
+    $("set-close").addEventListener("click", closeSettings);
+    document.querySelectorAll("[data-setting]").forEach((g) => g.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      changeSetting(g.dataset.setting, b.dataset.value);
+    }));
+    $("set-accents").addEventListener("change", (e) => changeSetting("accents", e.target.checked));
+    $("set-recent").addEventListener("change", (e) => changeSetting("recent", e.target.checked));
+    $("set-recent-clear").addEventListener("click", () => {
+      RECENT = []; try { localStorage.removeItem(LS_RECENT); } catch (e) { /* egal */ }
+      renderRecent(); $("set-status").textContent = "";
+    });
+    $("set-defaults").addEventListener("click", () => {
+      SET = Object.assign({}, SET_DEFAULT); saveSettings(); applySettings(); S.sort = SET.sort; syncSettings();
+    });
+    $("set-check").addEventListener("click", async () => {
+      const st = $("set-status");
+      st.textContent = "Prüfe …";
+      const r = await checkUpdate(true);
+      st.textContent = r === "neu" ? "Neue Liste geladen · Stand " + (D.stand || "") :
+        r === "aktuell" ? "Die Liste ist aktuell." :
+        r === "offline" ? "Keine Internetverbindung. Die gespeicherte Liste bleibt aktiv." :
+        "Prüfen hat nicht geklappt. Die gespeicherte Liste bleibt aktiv.";
+      syncSettings();
+    });
+    $("set-reload").addEventListener("click", async () => {
+      const st = $("set-status");
+      if (!navigator.onLine) { st.textContent = "Keine Internetverbindung. Die gespeicherte Liste bleibt aktiv."; return; }
+      st.textContent = "Lade die Liste neu …";
+      try {
+        let ver = null;
+        try { const v = await (await fetch("version.json?t=" + Date.now(), { cache: "no-store" })).json(); ver = v.version || null; } catch (e) { ver = null; }
+        const { d, text } = await download(ver);
+        await store(d, text);
+        activate(d);
+        try { localStorage.setItem(LS_CHECKED, String(Date.now())); } catch (e) { /* egal */ }
+        st.textContent = "Offline-Daten neu geladen · " + fmt(d.rows.length) + " Songs · Stand " + (d.stand || "");
+      } catch (e) {
+        st.textContent = "Neu laden hat nicht geklappt. Die gespeicherte Liste bleibt aktiv.";
+      }
+      syncSettings();
+    });
+    $("recent").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-k]"); if (!b) return;
+      S.q = RECENT[+b.dataset.k] || ""; $("q").value = S.q; refresh();
+    });
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applySettings);
+  }
+
   function wire() {
+    wireSettings();
     $("q").addEventListener("input", onInput);
-    $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("q").blur(); } });
+    $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); remember(S.q); $("q").blur(); } });
+    $("q").addEventListener("blur", () => remember(S.q));
     $("qclear").addEventListener("click", () => { S.q = ""; $("q").value = ""; refresh(); $("q").focus(); });
     document.querySelector(".seg-view").addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
@@ -538,18 +709,23 @@
     $("filterbtn").addEventListener("click", () => {
       const f = $("filters"), open = f.hidden;
       f.hidden = !open; $("filterbtn").setAttribute("aria-expanded", String(open));
+      // Offener Filterbereich: Kopf scrollt mit, damit die Treffer darunter erreichbar bleiben
+      $("top").classList.toggle("open", open);
       requestAnimationFrame(() => (sub ? vSub : S.view === "artists" ? vArtists : vSongs).update());
     });
     $("reset").addEventListener("click", () => {
       const v = S.view;
-      S = Object.assign({}, DEFAULT, { decades: [], view: v });
+      S = Object.assign({}, DEFAULT, { decades: [], view: v, sort: SET.sort });
       $("q").value = "";
       refresh();
     });
     $("back").addEventListener("click", closeSub);
     $("d-close").addEventListener("click", closeDetail);
     $("detail").addEventListener("click", (e) => { if (e.target === $("detail")) closeDetail(); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("detail").hidden) closeDetail(); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (!$("detail").hidden) closeDetail(); else if (!$("settings").hidden) closeSettings();
+    });
     // "Mehr von diesem Interpreten": Interpreten-Seite; Zurueck fuehrt dorthin, wo man herkam (Suche bleibt erhalten)
     $("d-more").addEventListener("click", () => { const i = detailIdx; closeDetail(); openSub("artist", IDX.ai[i], sub ? sub.from : S.view); });
     $("d-albumbtn").addEventListener("click", () => { const i = detailIdx; closeDetail(); openSub("album", IDX.bi[i], sub ? sub.from : S.view); });
@@ -610,26 +786,33 @@
     setStand();
   }
   let checking = false;
+  // Gibt "neu", "aktuell", "offline" oder "fehler" zurueck
   async function checkUpdate() {
-    if (checking || !navigator.onLine) return;
+    if (!navigator.onLine) { window.__updateChecked = true; return "offline"; }
+    if (checking) return "fehler";
     checking = true;
     try {
       const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
-      if (!r.ok) return;
+      if (!r.ok) return "fehler";
       const v = await r.json();
-      if (!v || !v.version || (D && v.version === D.version)) return;
+      try { localStorage.setItem(LS_CHECKED, String(Date.now())); } catch (e) { /* egal */ }
+      if (!v || !v.version) return "fehler";
+      if (D && v.version === D.version) return "aktuell";
       const { d, text } = await download(v.version);
       await store(d, text);
       const first = !D;
       activate(d);
-      refresh(true);
+      if ($("settings").hidden) refresh(true);
       if (!first) toast("Neue Liste geladen · Stand " + (d.stand || ""));
+      return "neu";
     } catch (e) {
       // Offline oder Fehler: still mit den gespeicherten Daten weiterarbeiten
+      return navigator.onLine ? "fehler" : "offline";
     } finally { checking = false; window.__updateChecked = true; }
   }
 
   async function start() {
+    applySettings();
     buildStatic();
     wire();
     syncControls();
@@ -657,6 +840,7 @@
     checkUpdate();
   }
   // fuer Tests
-  window.__ml = { norm, normIdx, normMap, highlight, get S() { return S; }, get N() { return N; }, search: () => search().res.length, checkUpdate };
+  window.__ml = { norm, normIdx, normMap, highlight, get S() { return S; }, get N() { return N; }, get SET() { return SET; },
+    search: () => search().res.length, checkUpdate };
   start();
 })();
