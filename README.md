@@ -13,7 +13,7 @@ site/                       die App (wird auf GitHub Pages veröffentlicht)
   index.html app.js style.css sw.js manifest.webmanifest icon-180/192/512.png
   data.json version.json    entstehen im Lauf (nicht von Hand bearbeiten)
   app-logo.png              App-Logo oben links und in der Hilfe (einfach durch eine eigene Datei gleichen Namens ersetzen)
-  logo.png                  DB-42-Logo, nur in den Einstellungen
+  logo-maske.png            DB-42-Logo als Form (nur in den Einstellungen), wird in der Farbe der Farbwelt eingefärbt
 tools/
   fetch_pdf.py              holt die Datei aus OneDrive (Ordner- oder Datei-Link), vergleicht SHA-256 mit state.json
   build_data.py             PDF/CSV/XLSX → data.json + version.json + parse_report.md, mit Qualitätstor

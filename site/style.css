@@ -325,3 +325,10 @@ details.acc[open] > summary .chev { transform: rotate(180deg); }
 
 header#top.open { position: relative; }
 .acc-body .seg button { white-space: normal; line-height: 1.15; overflow: visible; text-overflow: clip; }
+/* DB-42-Logo in der Farbe der gewaehlten Farbwelt: Form aus logo-maske.png, Farbe = --accent */
+.logo-mask {
+  display: inline-block; background-color: var(--accent);
+  -webkit-mask: url(logo-maske.png) center / contain no-repeat;
+  mask: url(logo-maske.png) center / contain no-repeat;
+  border-radius: 0;
+}

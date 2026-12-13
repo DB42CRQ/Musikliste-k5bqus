@@ -422,11 +422,14 @@ async def main_async(a):
         async def setting(key, val):
             await pg.click(f'[data-setting="{key}"] button[data-value="{val}"]'); await pg.wait_for_timeout(80)
         await pg.click("#setbtn"); await pg.wait_for_timeout(200)
-        logos = await pg.evaluate("[...document.querySelectorAll('img.logo, #settings img.page-logo')].map(i => [i.getAttribute('src'), i.complete && i.naturalWidth > 0])")
+        logos = await pg.evaluate("""() => { const h = document.querySelector('img.logo'); const m = document.querySelector('#settings .logo-mask');
+            const cs = getComputedStyle(m); const mi = cs.webkitMaskImage || cs.maskImage;
+            return [[h.getAttribute('src'), h.complete && h.naturalWidth > 0], [mi.includes('logo-maske.png'), m.offsetWidth > 40]]; }""")
+        mask_ok = await pg.evaluate("fetch('logo-maske.png').then(r => r.ok)")
         n_cards = await pg.evaluate("document.querySelectorAll('#settings details.acc').length")
         all_closed = await pg.evaluate("[...document.querySelectorAll('#settings details.acc')].every(d => !d.open)")
         check("Einstellungen: Seite öffnet über das Zahnrad, 4 zugeklappte Karten, App-Logo im Kopf, DB-42-Logo in den Einstellungen",
-              await pg.is_visible("#settings") and n_cards == 4 and all_closed and logos == [["app-logo.png", True], ["logo.png", True]], f"{n_cards} Karten, Logos {logos}")
+              await pg.is_visible("#settings") and n_cards == 4 and all_closed and logos == [["app-logo.png", True], [True, True]] and mask_ok, f"{n_cards} Karten, Logos {logos}")
         await pg.screenshot(path=os.path.join(a.shots, "10_einstellungen_hell.png"))
         await pg.click("#settings details.acc >> nth=0 >> summary"); await pg.wait_for_timeout(100)
         opened = await pg.evaluate("document.querySelector('#settings details.acc').open")
@@ -448,11 +451,16 @@ async def main_async(a):
         await pg.evaluate("document.querySelectorAll('#settings details').forEach(d => d.open = true)")
         await setting("theme", "hell"); bg_h = await pg.evaluate("getComputedStyle(document.body).backgroundColor")
         check("Hell/Dunkel fest einstellbar (unabhängig vom System)", bg_d == "rgb(29, 27, 22)" and bg_h == "rgb(243, 242, 238)", f"dunkel {bg_d}, hell {bg_h}")
-        accents = {}
+        accents = {}; logo_cols = {}
         for pal in ("zeche", "blau", "gruen", "petrol", "bordeaux", "orange", "violett", "graphit"):
             await setting("palette", pal)
             accents[pal] = await pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
+            logo_cols[pal] = await pg.evaluate("getComputedStyle(document.querySelector('#settings .logo-mask')).backgroundColor")
+            if pal in ("blau", "bordeaux", "orange"):
+                await pg.evaluate("document.querySelector('#settings').scrollTop = 0")
+                await pg.screenshot(path=os.path.join(a.shots, f"16_logo_farbwelt_{pal}.png"), clip={"x": 0, "y": 0, "width": 390, "height": 120})
         check("Farbwelt: 8 Paletten mit unterschiedlicher Akzentfarbe", len(set(accents.values())) == 8, accents)
+        check("DB-42-Logo in den Einstellungen nimmt die Farbe der Farbwelt an", len(set(logo_cols.values())) == 8, logo_cols)
         await setting("palette", "zeche"); await setting("theme", "auto")
         await setting("sort", "artist")
         await pg.click("#set-close"); await pg.wait_for_timeout(200)
