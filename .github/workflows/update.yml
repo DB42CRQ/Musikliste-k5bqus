@@ -1,295 +1,167 @@
 name: Liste aktualisieren
+
 on:
-  
-schedule:
-    - 
-cron: "17 */6 * * *"        # alle 6 Stunden (UTC), Minute 17
-  
-workflow_dispatch:               # Knopf "Run workflow"
-    
-inputs:
-      
-neu_bauen:
-        
-description: "Liste neu bauen, auch wenn sie unverändert ist"
-        
-type: boolean
-        
-default: false
-      
-nur_pruefen:
-        
-description: "Nur nachsehen, ob in OneDrive eine neue Liste liegt (nichts bauen)"
-        
-type: boolean
-        
-default: false
-  
-push:                            # bei Änderungen am Code
-    
-branches: [main]
-    
-paths:
-      - 
-"site/**"
-      - 
-"tools/**"
-      - 
-"manual/**"
-      - 
-".github/workflows/update.yml"
+  schedule:
+    - cron: "17 */6 * * *"        # alle 6 Stunden (UTC), Minute 17
+  workflow_dispatch:               # Knopf "Run workflow"
+    inputs:
+      neu_bauen:
+        description: "Liste neu bauen, auch wenn sie unverändert ist"
+        type: boolean
+        default: false
+      nur_pruefen:
+        description: "Nur nachsehen, ob in OneDrive eine neue Liste liegt (nichts bauen)"
+        type: boolean
+        default: false
+  push:                            # bei Änderungen am Code
+    branches: [main]
+    paths:
+      - "site/**"
+      - "tools/**"
+      - "manual/**"
+      - ".github/workflows/update.yml"
+
 permissions:
-  
-contents: write
-  
-pages: write
-  
-id-token: write
+  contents: write
+  pages: write
+  id-token: write
+
 concurrency:
-  
-group: musikliste
-  
-cancel-in-progress: false
+  group: musikliste
+  cancel-in-progress: false
+
 jobs:
-  
-aktualisieren:
-    
-runs-on: ubuntu-latest
-    
-timeout-minutes: 30
-    
-environment:
-      
-name: github-pages
-      
-url: ${{ steps.deploy.outputs.page_url }}
-    
-steps:
-      - 
-name: Repository holen
-        
-uses: actions/checkout@v5
-      - 
-name: Python einrichten
-        
-uses: actions/setup-python@v6
-        
-with:
-          
-python-version: "3.12"
-      - 
-name: Bibliotheken installieren
-        
-run: python -m pip install --quiet pymupdf pdfplumber openpyxl
-      - 
-name: Liste herunterladen
-        
-id: fetch
-        
-env:
-          
-ONEDRIVE_PDF_URL: ${{ secrets.ONEDRIVE_PDF_URL }}
-        
-run: python tools/fetch_pdf.py --out downloads --state state.json
-      - 
-name: Entscheiden, ob gebaut und veröffentlicht wird
-        
-id: plan
-        
-env:
-          
-CHANGED: ${{ steps.fetch.outputs.changed }}
-          
-FORCE: ${{ github.event.inputs.neu_bauen }}
-          
-CHECK: ${{ github.event.inputs.nur_pruefen }}
-          
-EVENT: ${{ github.event_name }}
-        
-run: |
-          
-build=false; deploy=false
-          
-if [ "$CHANGED" = "true" ] || [ "$FORCE" = "true" ] || [ ! -f site/data.json ]; then build=true; deploy=true; fi
-          
-if [ "$EVENT" = "push" ]; then deploy=true; fi
-          
-if [ "$CHECK" = "true" ]; then
-            
-build=false; deploy=false
-            
-echo "[plan] [I61] Nur prüfen (Knopf in der App): Es wird nichts gebaut oder veröffentlicht."
-          
-fi
-          
-echo "build=$build" >> "$GITHUB_OUTPUT"
-          
-echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
-          
-echo "[plan] [I60] Ereignis=$EVENT, geändert=$CHANGED, neu_bauen=${FORCE:-false} → bauen=$build, veröffentlichen=$deploy"
-          
-if [ "$build" = "false" ] && [ "$deploy" = "false" ]; then
-            
-echo "[plan] [I42] Liste unverändert. Es wird nichts veröffentlicht. Alles in Ordnung."
-          
-fi
-      
-# Die App liest diese beiden Schrittnamen über die GitHub-API. Namen nicht ändern.
-      - 
-name: "Ergebnis: neue Liste in OneDrive"
-        
-if: steps.fetch.outputs.changed == 'true'
-        
-run: echo "[plan] [I62] In OneDrive liegt eine neue oder geänderte Liste."
-      - 
-name: "Ergebnis: keine neue Liste in OneDrive"
-        
-if: steps.fetch.outputs.changed != 'true'
-        
-run: echo "[plan] [I63] Die Liste in OneDrive ist unverändert."
-      - 
-name: Liste parsen und Qualitätstor prüfen
-        
-if: steps.plan.outputs.build == 'true'
-        
-env:
-          
-FILE: ${{ steps.fetch.outputs.file }}
-          
-STAND: ${{ steps.fetch.outputs.stand }}
-          
-KIND: ${{ steps.fetch.outputs.kind }}
-        
-run: |
-          
-args=(--input "$FILE" --out site/ --report parse_report.md --min-rows 100)
-          
-if [ "$KIND" != "pdf" ] && [ -n "$STAND" ]; then args+=(--stand "$STAND"); fi
-          
-python tools/build_data.py "${args[@]}"
-      - 
-name: Bericht anhängen
-        
-if: always() && hashFiles('parse_report.md') != ''
-        
-uses: actions/upload-artifact@v4
-        
-with:
-          
-name: parse_report
-          
-path: parse_report.md
-          
-retention-days: 30
-      - 
-name: state.json, Daten und Heartbeat speichern
-        
-if: steps.plan.outputs.build == 'true' || (github.event_name != 'push' && github.event.inputs.nur_pruefen != 'true')
-        
-env:
-          
-BUILD: ${{ steps.plan.outputs.build }}
-          
-SHA: ${{ steps.fetch.outputs.sha256 }}
-          
-SOURCE: ${{ steps.fetch.outputs.source }}
-        
-run: |
-          
-python - <<'PY'
-          
-import json, os, datetime as dt
-          
-if os.environ["BUILD"] == "true":
-              
-v = json.load(open("site/version.json", encoding="utf-8"))
-              
-st = {"sha256": os.environ["SHA"], "version": v["version"], "stand": v.get("stand"),
-                    
-"zeilen": v.get("zeilen"), "quelle": os.environ.get("SOURCE", ""),
-                    
-"aktualisiert": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-              
-json.dump(st, open("state.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-              
-print(f"[state] [I70] state.json: version {st['version']}, {st['zeilen']} Zeilen, Stand {st['stand']}")
-          
-# Heartbeat: höchstens alle 30 Tage, damit GitHub den Zeitplan nicht abschaltet
-          
-today = dt.date.today()
-          
-last = None
-          
-if os.path.isfile("heartbeat.txt"):
-              
-try:
-                  
-last = dt.date.fromisoformat(open("heartbeat.txt").read().strip()[:10])
-              
-except ValueError:
-                  
-last = None
-          
-if last is None or (today - last).days >= 30:
-              
-open("heartbeat.txt", "w").write(today.isoformat() + "\n")
-              
-print(f"[state] [I71] heartbeat.txt auf {today} gesetzt (vorher {last}).")
-          
-PY
-          
-git config user.name "musikliste-bot"
-          
-git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          
-git add state.json heartbeat.txt
-          
-if [ "$BUILD" = "true" ]; then git add site/data.json site/version.json; fi
-          
-if git diff --cached --quiet; then
-            
-echo "[state] [I72] Nichts zu speichern."
-          
-else
-            
-git commit -m "Liste aktualisiert ($(date -u +%Y-%m-%d))" --quiet
-            
-for i in 1 2 3; do
-              
-git pull --rebase --quiet && git push --quiet && { echo "[state] [I73] Gespeichert."; break; }
-              
-echo "[state] [W73] Push fehlgeschlagen, neuer Versuch in 5 s"; sleep 5
-            
-done
-          
-fi
-      - 
-name: Seite vorbereiten
-        
-if: steps.plan.outputs.deploy == 'true'
-        
-run: python tools/prepare_site.py site _site "${GITHUB_SHA}"
-      - 
-name: Pages einrichten
-        
-if: steps.plan.outputs.deploy == 'true'
-        
-uses: actions/configure-pages@v5
-      - 
-name: Seite hochladen
-        
-if: steps.plan.outputs.deploy == 'true'
-        
-uses: actions/upload-pages-artifact@v4
-        
-with:
-          
-path: _site
-      - 
-name: Auf GitHub Pages veröffentlichen
-        
-id: deploy
-        
-if: steps.plan.outputs.deploy == 'true'
-        
-uses: actions/deploy-pages@v4
+  aktualisieren:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Repository holen
+        uses: actions/checkout@v5
+
+      - name: Python einrichten
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Bibliotheken installieren
+        run: python -m pip install --quiet pymupdf pdfplumber openpyxl
+
+      - name: Liste herunterladen
+        id: fetch
+        env:
+          ONEDRIVE_PDF_URL: ${{ secrets.ONEDRIVE_PDF_URL }}
+        run: python tools/fetch_pdf.py --out downloads --state state.json
+
+      - name: Entscheiden, ob gebaut und veröffentlicht wird
+        id: plan
+        env:
+          CHANGED: ${{ steps.fetch.outputs.changed }}
+          FORCE: ${{ github.event.inputs.neu_bauen }}
+          CHECK: ${{ github.event.inputs.nur_pruefen }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          build=false; deploy=false
+          if [ "$CHANGED" = "true" ] || [ "$FORCE" = "true" ] || [ ! -f site/data.json ]; then build=true; deploy=true; fi
+          if [ "$EVENT" = "push" ]; then deploy=true; fi
+          if [ "$CHECK" = "true" ]; then
+            build=false; deploy=false
+            echo "[plan] [I61] Nur prüfen (Knopf in der App): Es wird nichts gebaut oder veröffentlicht."
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+          echo "[plan] [I60] Ereignis=$EVENT, geändert=$CHANGED, neu_bauen=${FORCE:-false} → bauen=$build, veröffentlichen=$deploy"
+          if [ "$build" = "false" ] && [ "$deploy" = "false" ]; then
+            echo "[plan] [I42] Liste unverändert. Es wird nichts veröffentlicht. Alles in Ordnung."
+          fi
+
+      # Die App liest diese beiden Schrittnamen über die GitHub-API. Namen nicht ändern.
+      - name: "Ergebnis: neue Liste in OneDrive"
+        if: steps.fetch.outputs.changed == 'true'
+        run: echo "[plan] [I62] In OneDrive liegt eine neue oder geänderte Liste."
+
+      - name: "Ergebnis: keine neue Liste in OneDrive"
+        if: steps.fetch.outputs.changed != 'true'
+        run: echo "[plan] [I63] Die Liste in OneDrive ist unverändert."
+
+      - name: Liste parsen und Qualitätstor prüfen
+        if: steps.plan.outputs.build == 'true'
+        env:
+          FILE: ${{ steps.fetch.outputs.file }}
+          STAND: ${{ steps.fetch.outputs.stand }}
+          KIND: ${{ steps.fetch.outputs.kind }}
+        run: |
+          args=(--input "$FILE" --out site/ --report parse_report.md --min-rows 100)
+          if [ "$KIND" != "pdf" ] && [ -n "$STAND" ]; then args+=(--stand "$STAND"); fi
+          python tools/build_data.py "${args[@]}"
+
+      - name: Bericht anhängen
+        if: always() && hashFiles('parse_report.md') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: parse_report
+          path: parse_report.md
+          retention-days: 30
+
+      - name: state.json, Daten und Heartbeat speichern
+        if: steps.plan.outputs.build == 'true' || (github.event_name != 'push' && github.event.inputs.nur_pruefen != 'true')
+        env:
+          BUILD: ${{ steps.plan.outputs.build }}
+          SHA: ${{ steps.fetch.outputs.sha256 }}
+          SOURCE: ${{ steps.fetch.outputs.source }}
+        run: |
+          python - <<'PY'
+          import json, os, datetime as dt
+          if os.environ["BUILD"] == "true":
+              v = json.load(open("site/version.json", encoding="utf-8"))
+              st = {"sha256": os.environ["SHA"], "version": v["version"], "stand": v.get("stand"),
+                    "zeilen": v.get("zeilen"), "quelle": os.environ.get("SOURCE", ""),
+                    "aktualisiert": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+              json.dump(st, open("state.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+              print(f"[state] [I70] state.json: version {st['version']}, {st['zeilen']} Zeilen, Stand {st['stand']}")
+          # Heartbeat: höchstens alle 30 Tage, damit GitHub den Zeitplan nicht abschaltet
+          today = dt.date.today()
+          last = None
+          if os.path.isfile("heartbeat.txt"):
+              try:
+                  last = dt.date.fromisoformat(open("heartbeat.txt").read().strip()[:10])
+              except ValueError:
+                  last = None
+          if last is None or (today - last).days >= 30:
+              open("heartbeat.txt", "w").write(today.isoformat() + "\n")
+              print(f"[state] [I71] heartbeat.txt auf {today} gesetzt (vorher {last}).")
+          PY
+          git config user.name "musikliste-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state.json heartbeat.txt
+          if [ "$BUILD" = "true" ]; then git add site/data.json site/version.json; fi
+          if git diff --cached --quiet; then
+            echo "[state] [I72] Nichts zu speichern."
+          else
+            git commit -m "Liste aktualisiert ($(date -u +%Y-%m-%d))" --quiet
+            for i in 1 2 3; do
+              git pull --rebase --quiet && git push --quiet && { echo "[state] [I73] Gespeichert."; break; }
+              echo "[state] [W73] Push fehlgeschlagen, neuer Versuch in 5 s"; sleep 5
+            done
+          fi
+
+      - name: Seite vorbereiten
+        if: steps.plan.outputs.deploy == 'true'
+        run: python tools/prepare_site.py site _site "${GITHUB_SHA}"
+
+      - name: Pages einrichten
+        if: steps.plan.outputs.deploy == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Seite hochladen
+        if: steps.plan.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+      - name: Auf GitHub Pages veröffentlichen
+        id: deploy
+        if: steps.plan.outputs.deploy == 'true'
+        uses: actions/deploy-pages@v4
