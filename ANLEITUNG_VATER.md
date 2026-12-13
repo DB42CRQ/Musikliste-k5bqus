@@ -24,8 +24,9 @@
 
 - **Schriftgröße:** normal, groß oder sehr groß.
 - **Hell oder dunkel** und die **Farbwelt** der App.
-- **Jetzt auf neue Liste prüfen:** holt sofort die neueste Liste.
-- **Hilfe** steht ganz unten.
+- **Auf neue Liste prüfen:** schaut nach. Gibt es eine neue, wird **Neue Liste holen** aktiv.
+- **Zuletzt gesucht:** deine letzten Suchen unter dem Suchfeld.
+- **Hilfe:** Knopf **?** neben dem Zahnrad.
 
 ## Neue Liste
 

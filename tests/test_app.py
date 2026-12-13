@@ -633,8 +633,8 @@ async def main_async(a):
         await pg.click("#help details.acc >> nth=2 >> summary"); await pg.wait_for_timeout(100)
         await pg.screenshot(path=os.path.join(a.shots, "15b_hilfe_filter_offen.png"))
         await pg.click("#help-close"); await pg.wait_for_timeout(100)
-        check("Hilfe: eigener Knopf neben dem Zahnrad, 6 Themen als Karten, erstes offen, App-Version, schließt wieder",
-              hc[0] == 6 and hc[1] and hc[2] == "app-logo.png" and hc[3] == "test" and not await pg.is_visible("#help"), hc)
+        check("Hilfe: eigener Knopf neben dem Zahnrad, 9 Themen als Karten, erstes offen, App-Version, schließt wieder",
+              hc[0] == 9 and hc[1] and hc[2] == "app-logo.png" and hc[3] == "test" and not await pg.is_visible("#help"), hc)
         await ctx.close()
         State.current = "A"
 
