@@ -111,7 +111,7 @@ Das Hochladen startet meist schon automatisch einen Lauf. So startest du ihn sel
 
 ## So läuft es danach
 
-- Alle 6 Stunden prüft GitHub, ob sich die Datei in OneDrive geändert hat. Nur dann wird neu gebaut.
+- Zusätzlich können die Knöpfe in der App einen Lauf starten (Abschnitt 9). Alle 6 Stunden prüft GitHub, ob sich die Datei in OneDrive geändert hat. Nur dann wird neu gebaut.
 - **Sofort aktualisieren:** Actions → Liste aktualisieren → Run workflow
   (Haken „Liste neu bauen, auch wenn sie unverändert ist“ erzwingt einen Neubau).
 - Schlägt ein Lauf fehl, bleibt die alte Liste online und du bekommst eine E-Mail von GitHub.
@@ -214,3 +214,17 @@ Zurück zu OneDrive: `manual/liste.pdf` löschen.
 
 Mit Python auf dem eigenen Rechner: `python tools/build_data.py --pdf datei.pdf --out site/`
 erzeugt dieselben Dateien und den Bericht `parse_report.md`.
+
+## 9. Knöpfe „Auf neue Liste prüfen“ und „Neue Liste holen“ (GitHub-Verbindung)
+
+Ohne Verbindung sieht die App nur die zuletzt veröffentlichte Liste (OneDrive wird automatisch alle 6 Stunden abgeglichen). Mit Verbindung schauen die Knöpfe direkt in OneDrive nach:
+- **Auf neue Liste prüfen** startet einen kurzen Lauf, der nur nachsieht (baut nichts, ca. 1 Minute).
+- **Neue Liste holen** startet den normalen Lauf und lädt die neue Liste danach aufs Gerät (1 bis 3 Minuten).
+
+Einrichten (einmal pro iPhone):
+1. GitHub → Profilbild → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
+2. Name „Musikliste App“, Ablauf so lang wie möglich. Repository access: **Only select repositories** → nur dein Musikliste-Repo.
+3. Permissions → Repository permissions → **Actions: Read and write**. Sonst nichts. Generate token, Schlüssel kopieren.
+4. In der App: Einstellungen → GitHub-Verbindung → Repository prüfen (wird erkannt) → Schlüssel einfügen → **Speichern und testen**.
+
+Der Schlüssel liegt nur auf diesem Gerät, nie im Repository. Er kann nur Läufe dieses Repos starten. Bei Verlust des iPhones: Token auf GitHub löschen. Läuft er ab, meldet die App „Schlüssel ungültig oder abgelaufen“: neuen erzeugen und eintragen.

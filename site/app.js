@@ -596,6 +596,7 @@
     $("i-version").textContent = D ? D.version : "–";
     document.querySelectorAll(".appver").forEach((e) => { e.textContent = APP_VERSION; });
     renderRecent();
+    syncGh();
   }
   let settingsScroll = 0;
   function openSettings() {
@@ -628,6 +629,179 @@
     $("help").hidden = true;
     requestAnimationFrame(() => window.scrollTo({ top: helpScroll, behavior: "auto" }));
   }
+  // ------------------------------------------------------------------ GitHub-Verbindung
+  // "Auf neue Liste prüfen" und "Neue Liste holen" starten den GitHub-Lauf ueber die API.
+  // Der Schluessel (fein begrenztes Token, nur Actions dieses Repos) liegt nur im localStorage dieses Geraets.
+  const LS_GH = "musikliste-github";
+  const GH_WF = "update.yml";
+  const STEP_NEU = "Ergebnis: neue Liste in OneDrive";
+  const STEP_GLEICH = "Ergebnis: keine neue Liste in OneDrive";
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function ghCfg() {
+    try { const c = JSON.parse(lsGet(LS_GH) || "null"); if (c && c.token && c.repo) return c; } catch (e) { /* egal */ }
+    return null;
+  }
+  function ghRepoGuess(h = location.hostname, path = location.pathname) {
+    if (!h.endsWith(".github.io")) return "";
+    const owner = h.split(".")[0];
+    const r = path.split("/").filter(Boolean)[0];
+    return owner + "/" + (r || h);
+  }
+  function ghApi() { return lsGet("musikliste-github-api") || "https://api.github.com"; }
+  function ghPoll() { return +(lsGet("musikliste-github-poll") || 4000); }
+  function ghWait() { return +(lsGet("musikliste-github-max") || 12 * 60000); }
+  class GhErr extends Error { constructor(code, url) { super(code); this.code = code; this.url = url || ""; } }
+  async function ghFetch(cfg, path, body) {
+    let r;
+    try {
+      r = await fetch(ghApi() + "/repos/" + cfg.repo + path, {
+        method: body ? "POST" : "GET", cache: "no-store",
+        headers: Object.assign({ "Authorization": "Bearer " + cfg.token, "Accept": "application/vnd.github+json" },
+          body ? { "Content-Type": "application/json" } : {}),
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (e) { throw new GhErr(navigator.onLine ? "netz" : "offline"); }
+    if (r.status === 401) throw new GhErr("schluessel");
+    if (r.status === 403 || r.status === 404) throw new GhErr("rechte");
+    if (!r.ok) throw new GhErr("github");
+    return r;
+  }
+  // Startet den Lauf und wartet, bis er fertig ist. Ergebnis: {neu, gleich, ok, url}
+  async function ghRun(cfg, inputs, onStatus) {
+    const t0 = Date.now(), until = t0 + ghWait();
+    const r = await ghFetch(cfg, "/actions/workflows/" + GH_WF + "/dispatches", { ref: "main", inputs, return_run_details: true });
+    let id = null;
+    if (r.status === 200) { try { id = (await r.json()).workflow_run_id || null; } catch (e) { id = null; } }
+    while (!id) {  // aeltere API ohne Lauf-Nummer: den gerade gestarteten Lauf suchen
+      if (Date.now() > until) throw new GhErr("zeit");
+      await sleep(ghPoll());
+      const l = await (await ghFetch(cfg, "/actions/workflows/" + GH_WF + "/runs?event=workflow_dispatch&per_page=5")).json();
+      const run = (l.workflow_runs || []).find((x) => Date.parse(x.created_at) >= t0 - 90000);
+      if (run) id = run.id;
+    }
+    let run;
+    for (;;) {
+      run = await (await ghFetch(cfg, "/actions/runs/" + id)).json();
+      if (run.status === "completed") break;
+      onStatus(run.status === "in_progress" ? "lauf" : "warte");
+      if (Date.now() > until) throw new GhErr("zeit", run.html_url);
+      await sleep(ghPoll());
+    }
+    const jobs = await (await ghFetch(cfg, "/actions/runs/" + id + "/jobs")).json();
+    const steps = [].concat(...(jobs.jobs || []).map((j) => j.steps || []));
+    const done = (n) => steps.some((x) => x.name === n && x.conclusion === "success");
+    const res = { ok: run.conclusion === "success", neu: done(STEP_NEU), gleich: done(STEP_GLEICH), url: run.html_url || "" };
+    if (!res.ok) throw new GhErr("lauf", res.url);
+    return res;
+  }
+  const GH_ERR = {
+    schluessel: "Der GitHub-Schlüssel ist ungültig oder abgelaufen. Dennis muss ihn unter „GitHub-Verbindung“ erneuern.",
+    rechte: "Der GitHub-Schlüssel darf den Lauf nicht starten (Repository oder Rechte prüfen).",
+    github: "GitHub antwortet gerade nicht richtig. Bitte später noch einmal versuchen.",
+    netz: "GitHub ist gerade nicht erreichbar. Bitte später noch einmal versuchen.",
+    offline: "Keine Internetverbindung. Die gespeicherte Liste bleibt aktiv.",
+    zeit: "GitHub braucht gerade sehr lange. Bitte in ein paar Minuten noch einmal versuchen.",
+    lauf: "Der GitHub-Lauf ist fehlgeschlagen. Dennis findet die Meldung unter GitHub → Actions.",
+  };
+  const ghStatusText = (was) => (s) => (s === "lauf" ? "GitHub " + was + " … (dauert etwa 1 bis 3 Minuten)" : "Warte auf GitHub …");
+  function syncGh() {
+    const c = ghCfg();
+    $("gh-state").textContent = c ? "Verbunden mit " + c.repo : "Nicht verbunden";
+    $("gh-state").classList.toggle("ok", !!c);
+    if (!$("gh-repo").value) $("gh-repo").value = c ? c.repo : ghRepoGuess();
+    $("set-gh-hint").textContent = c ? "" :
+      "Ohne GitHub-Verbindung sieht die App nur die zuletzt veröffentlichte Liste. Neue Dateien aus OneDrive kommen automatisch alle 6 Stunden dazu.";
+  }
+  async function ghSave() {
+    const st = $("gh-status");
+    const repo = $("gh-repo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/+$/, "");
+    const token = $("gh-token").value.trim() || (ghCfg() || {}).token || "";
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { st.textContent = "Bitte das Repository als name/repository eintragen."; return; }
+    if (!token) { st.textContent = "Bitte den Schlüssel einfügen."; return; }
+    st.textContent = "Teste die Verbindung …";
+    try {
+      await ghFetch({ repo, token }, "/actions/workflows/" + GH_WF);
+      localStorage.setItem(LS_GH, JSON.stringify({ repo, token }));
+      $("gh-token").value = "";
+      st.textContent = "Gespeichert. Die Verbindung zu " + repo + " funktioniert.";
+    } catch (e) {
+      st.textContent = e.code === "rechte" ? "Nicht gespeichert: Repository nicht gefunden oder der Schlüssel hat keine Rechte dafür." :
+        "Nicht gespeichert: " + (GH_ERR[e.code] || GH_ERR.github);
+    }
+    syncGh();
+  }
+  let busy = false;
+  async function runBusy(fn) {
+    if (busy) return;
+    busy = true; $("set-check").disabled = true; $("set-reload").disabled = true;
+    try { await fn($("set-status")); } finally {
+      busy = false; $("set-check").disabled = false; $("set-reload").disabled = false; syncSettings();
+    }
+  }
+  const standTxt = () => (D && D.stand ? "Stand " + D.stand : "Stand unbekannt");
+  async function doCheck(st) {
+    st.textContent = "Prüfe …";
+    const r = await checkUpdate(true);
+    if (r === "neu") { st.textContent = "Neue Liste geladen · " + standTxt() + " · " + fmt(D.rows.length) + " Songs"; return; }
+    if (r === "offline") { st.textContent = GH_ERR.offline; return; }
+    const cfg = ghCfg();
+    if (!cfg) {
+      st.textContent = r === "aktuell" ? "Die Liste ist aktuell (" + standTxt() + ")." : "Prüfen hat nicht geklappt. Die gespeicherte Liste bleibt aktiv.";
+      return;
+    }
+    st.textContent = "Schaue in OneDrive nach …";
+    try {
+      const g = await ghRun(cfg, { nur_pruefen: "true" }, (s) => { st.textContent = ghStatusText("schaut in OneDrive nach")(s); });
+      st.textContent = g.neu ? "In OneDrive liegt eine neue Liste. Tippe auf „Neue Liste holen“." :
+        "Die Liste ist aktuell (" + standTxt() + "). In OneDrive liegt keine neuere Datei.";
+    } catch (e) { st.textContent = GH_ERR[e.code] || GH_ERR.github; }
+  }
+  async function reloadPublished() {
+    let ver = null;
+    try { const v = await (await fetch("version.json?t=" + Date.now(), { cache: "no-store" })).json(); ver = v.version || null; } catch (e) { ver = null; }
+    const { d, text } = await download(ver);
+    await store(d, text);
+    activate(d);
+    try { localStorage.setItem(LS_CHECKED, String(Date.now())); } catch (e) { /* egal */ }
+    return d;
+  }
+  async function doFetchNew(st) {
+    if (!navigator.onLine) { st.textContent = GH_ERR.offline; return; }
+    const cfg = ghCfg();
+    const before = D ? D.version : null;
+    if (cfg) {
+      st.textContent = "Hole die Liste aus OneDrive …";
+      let g;
+      try {
+        g = await ghRun(cfg, {}, (s) => { st.textContent = ghStatusText("holt die Liste aus OneDrive")(s); });
+      } catch (e) { st.textContent = GH_ERR[e.code] || GH_ERR.github; return; }
+      if (g.neu) {  // neue Liste gebaut: warten, bis die Seite sie ausliefert
+        st.textContent = "Neue Liste ist gebaut, lade sie aufs Gerät …";
+        const until = Date.now() + 5 * 60000;
+        for (;;) {
+          let v = null;
+          try { v = await (await fetch("version.json?t=" + Date.now(), { cache: "no-store" })).json(); } catch (e) { v = null; }
+          if (v && v.version && v.version !== before) break;
+          if (Date.now() > until) { st.textContent = "Die neue Liste ist gebaut, aber noch nicht abrufbar. Bitte in ein paar Minuten auf „Auf neue Liste prüfen“ tippen."; return; }
+          await sleep(ghPoll());
+        }
+      }
+    } else {
+      st.textContent = "Lade die Liste neu …";
+    }
+    try {
+      const d = await reloadPublished();
+      if (D && D.version !== before) refreshIfVisible();
+      const same = d.version === before;
+      st.textContent = (same ? "Die Liste war schon aktuell und ist neu geladen" : "Neue Liste geladen") +
+        " · " + fmt(d.rows.length) + " Songs · Stand " + (d.stand || "");
+    } catch (e) {
+      st.textContent = "Neu laden hat nicht geklappt. Die gespeicherte Liste bleibt aktiv.";
+    }
+  }
+  function refreshIfVisible() { if ($("settings").hidden) refresh(true); }
+
   function wireSettings() {
     $("setbtn").addEventListener("click", openSettings);
     $("helpbtn").addEventListener("click", openHelp);
@@ -646,32 +820,12 @@
     $("set-defaults").addEventListener("click", () => {
       SET = Object.assign({}, SET_DEFAULT); saveSettings(); applySettings(); S.sort = SET.sort; syncSettings();
     });
-    $("set-check").addEventListener("click", async () => {
-      const st = $("set-status");
-      st.textContent = "Prüfe …";
-      const r = await checkUpdate(true);
-      st.textContent = r === "neu" ? "Neue Liste geladen · Stand " + (D.stand || "") :
-        r === "aktuell" ? "Die Liste ist aktuell." :
-        r === "offline" ? "Keine Internetverbindung. Die gespeicherte Liste bleibt aktiv." :
-        "Prüfen hat nicht geklappt. Die gespeicherte Liste bleibt aktiv.";
-      syncSettings();
-    });
-    $("set-reload").addEventListener("click", async () => {
-      const st = $("set-status");
-      if (!navigator.onLine) { st.textContent = "Keine Internetverbindung. Die gespeicherte Liste bleibt aktiv."; return; }
-      st.textContent = "Lade die Liste neu …";
-      try {
-        let ver = null;
-        try { const v = await (await fetch("version.json?t=" + Date.now(), { cache: "no-store" })).json(); ver = v.version || null; } catch (e) { ver = null; }
-        const { d, text } = await download(ver);
-        await store(d, text);
-        activate(d);
-        try { localStorage.setItem(LS_CHECKED, String(Date.now())); } catch (e) { /* egal */ }
-        st.textContent = "Offline-Daten neu geladen · " + fmt(d.rows.length) + " Songs · Stand " + (d.stand || "");
-      } catch (e) {
-        st.textContent = "Neu laden hat nicht geklappt. Die gespeicherte Liste bleibt aktiv.";
-      }
-      syncSettings();
+    $("set-check").addEventListener("click", () => runBusy(doCheck));
+    $("set-reload").addEventListener("click", () => runBusy(doFetchNew));
+    $("gh-save").addEventListener("click", ghSave);
+    $("gh-remove").addEventListener("click", () => {
+      try { localStorage.removeItem(LS_GH); } catch (e) { /* egal */ }
+      $("gh-token").value = ""; $("gh-status").textContent = "Verbindung entfernt."; syncGh();
     });
     $("recent").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-k]"); if (!b) return;
@@ -854,6 +1008,6 @@
   }
   // fuer Tests
   window.__ml = { norm, normIdx, normMap, highlight, get S() { return S; }, get N() { return N; }, get SET() { return SET; },
-    search: () => search().res.length, checkUpdate };
+    search: () => search().res.length, checkUpdate, ghRepoGuess };
   start();
 })();

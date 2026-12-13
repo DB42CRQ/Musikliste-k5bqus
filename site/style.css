@@ -332,3 +332,12 @@ header#top.open { position: relative; }
   mask: url(logo-maske.png) center / contain no-repeat;
   border-radius: 0;
 }
+
+/* GitHub-Verbindung */
+.field { display: grid; gap: 4px; margin-top: 12px; }
+.field span { color: var(--muted); font-size: calc(15 * var(--fs)); }
+.field input { min-height: 48px; padding: 8px 12px; border-radius: 12px; border: 2px solid var(--line); background: var(--bg); color: var(--text); font-size: calc(17 * var(--fs)); width: 100%; box-sizing: border-box; }
+.field input:focus { border-color: var(--accent); outline: none; }
+.gh-state { margin: 12px 0 0; font-weight: 600; }
+.gh-state.ok { color: var(--accent); }
+.set-buttons .btn:disabled { opacity: .55; }

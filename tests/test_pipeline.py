@@ -256,6 +256,25 @@ def main():
     on = wf.get(True) or wf.get("on")
     check("Workflow: gültiges YAML, Zeitplan '17 */6 * * *', workflow_dispatch, push",
           on["schedule"][0]["cron"] == "17 */6 * * *" and "workflow_dispatch" in on and "push" in on)
+    steps = wf["jobs"]["aktualisieren"]["steps"]
+    names = [st.get("name") for st in steps]
+    appjs = open(os.path.join(REPO, "site", "app.js"), encoding="utf-8").read()
+    check("Workflow: Eingabe 'nur_pruefen' und die zwei Ergebnis-Schritte, deren Namen die App liest",
+          "nur_pruefen" in on["workflow_dispatch"]["inputs"]
+          and all(n in names and f'"{n}"' in appjs for n in ("Ergebnis: neue Liste in OneDrive", "Ergebnis: keine neue Liste in OneDrive")), names)
+    plan = next(st for st in steps if st.get("id") == "plan")["run"]
+    def run_plan(changed, check_only, event="workflow_dispatch"):
+        tmp = os.path.join(W, "gh_plan_out.txt"); open(tmp, "w").close()
+        env = dict(os.environ, CHANGED=changed, FORCE="false", CHECK=check_only, EVENT=event, GITHUB_OUTPUT=tmp)
+        pd = os.path.join(W, "gh_plan"); os.makedirs(os.path.join(pd, "site"), exist_ok=True)
+        open(os.path.join(pd, "site", "data.json"), "w").write("{}")  # wie im Repo nach dem ersten Lauf
+        subprocess.run(["bash", "-c", plan], env=env, cwd=pd, check=True, capture_output=True)
+        return dict(l.split("=", 1) for l in open(tmp).read().split())
+    p1, p2, p3 = run_plan("true", "true"), run_plan("true", "false"), run_plan("false", "false")
+    check("Workflow: Nur-prüfen-Lauf baut und veröffentlicht nie, normaler Lauf baut nur bei Änderung",
+          p1 == {"build": "false", "deploy": "false"} and p2 == {"build": "true", "deploy": "true"} and p3 == {"build": "false", "deploy": "false"}, [p1, p2, p3])
+    save = next(st for st in steps if (st.get("name") or "").startswith("state.json"))["if"]
+    check("Workflow: Nur-prüfen-Lauf speichert nichts im Repository", "nur_pruefen != 'true'" in save, save)
     check("Workflow: Rechte minimal (contents/pages/id-token write)", wf["permissions"] == {"contents": "write", "pages": "write", "id-token": "write"}, wf["permissions"])
     raw = open(os.path.join(REPO, ".github/workflows/update.yml"), encoding="utf-8").read()
     uses = [l for l in raw.splitlines() if "secrets." in l]

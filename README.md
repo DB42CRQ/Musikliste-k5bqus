@@ -80,3 +80,4 @@ Wo das Konzept offen war, gilt die einfachste robuste Wahl:
 23. **Offener Filterbereich:** Der Kopf scrollt dann mit (nicht fixiert), damit die Treffer auf kleinen Bildschirmen erreichbar bleiben.
 24. **App-Version** in der Hilfe = Commit des Laufs (von `prepare_site.py` eingetragen).
 19. **Action-Versionen:** checkout@v5, setup-python@v6, upload-artifact@v4, configure-pages@v5, upload-pages-artifact@v4, deploy-pages@v4.
+25. **Knöpfe mit GitHub-Verbindung:** „Auf neue Liste prüfen“ startet über die GitHub-API einen Lauf mit `nur_pruefen` (baut nichts) und liest das Ergebnis an zwei Schrittnamen ab; „Neue Liste holen“ startet den normalen Lauf und lädt danach die veröffentlichte Liste. Schlüssel = fein begrenztes Token (nur Actions dieses Repos), nur im localStorage des Geräts, nie im Repo (öffentliche Seite).

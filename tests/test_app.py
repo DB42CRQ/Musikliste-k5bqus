@@ -4,7 +4,7 @@ Aufruf (aus dem Repository-Ordner, nach test_pipeline.py):
   python tests/test_app.py --data-a /tmp/mltest/pdf --csv Musikliste_Testdatei.csv --work /tmp/mlapp --shots tests/screenshots
 Optional: --chrome /usr/bin/google-chrome (sonst Playwright-Chromium)."""
 import argparse, asyncio, csv, json, os, random, re, shutil, socket, subprocess, sys, threading, time, unicodedata
-from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler, BaseHTTPRequestHandler
 from playwright.async_api import async_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -119,6 +119,102 @@ def serve(root):
     s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
     State.root = root
     httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler())
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, port
+
+
+# ------------------------------------------------------------------ nachgebaute GitHub-API (eigener Port, mit CORS wie api.github.com)
+class GH:
+    token = "gut"
+    legacy = False        # alte API: Dispatch antwortet 204 ohne Lauf-Nummer
+    fail = False          # Lauf endet mit Fehler
+    onedrive_new = False  # in OneDrive liegt eine neue Liste
+    after_build = "B"     # diese Datenversion liefert die Seite nach einem Bau aus
+    runs = {}
+    dispatches = []
+    seen_auth = []
+
+
+def make_gh_handler():
+    class G(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def cors(self):
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Accept, Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+
+        def reply(self, code, obj=None):
+            body = json.dumps(obj).encode() if obj is not None else b""
+            self.send_response(code); self.cors()
+            if obj is not None:
+                self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body)
+
+        def do_OPTIONS(self):
+            self.send_response(204); self.cors(); self.send_header("Content-Length", "0"); self.end_headers()
+
+        def authed(self):
+            a = self.headers.get("Authorization", "")
+            GH.seen_auth.append(a)
+            if a != "Bearer " + GH.token:
+                self.reply(401, {"message": "Bad credentials"}); return False
+            return True
+
+        def do_GET(self):
+            if not self.authed():
+                return
+            path = self.path.split("?")[0]
+            pre = "/repos/db/musikliste/actions"
+            if path == pre + "/workflows/update.yml":
+                return self.reply(200, {"id": 1, "name": "Liste aktualisieren", "path": ".github/workflows/update.yml"})
+            if path == pre + "/workflows/update.yml/runs":
+                lst = [{"id": k, "created_at": r["created"]} for k, r in sorted(GH.runs.items(), reverse=True)]
+                return self.reply(200, {"total_count": len(lst), "workflow_runs": lst})
+            m = re.match(re.escape(pre) + r"/runs/(\d+)(/jobs)?$", path)
+            if m and int(m.group(1)) in GH.runs:
+                r = GH.runs[int(m.group(1))]
+                if m.group(2):
+                    neu = r["neu"]
+                    steps = [{"name": "Liste herunterladen", "conclusion": "success"},
+                             {"name": "Ergebnis: neue Liste in OneDrive", "conclusion": "success" if neu else "skipped"},
+                             {"name": "Ergebnis: keine neue Liste in OneDrive", "conclusion": "skipped" if neu else "success"}]
+                    return self.reply(200, {"total_count": 1, "jobs": [{"id": 1, "steps": steps}]})
+                r["polls"] += 1
+                if r["polls"] == 1:
+                    return self.reply(200, {"id": r["id"], "status": "queued", "conclusion": None, "html_url": "x"})
+                if r["polls"] == 2:
+                    return self.reply(200, {"id": r["id"], "status": "in_progress", "conclusion": None, "html_url": "x"})
+                if not r["done"]:
+                    r["done"] = True
+                    if r["neu"] and not r["check"] and not GH.fail:
+                        State.current = GH.after_build   # Lauf hat gebaut und veroeffentlicht
+                return self.reply(200, {"id": r["id"], "status": "completed", "conclusion": "failure" if GH.fail else "success", "html_url": "x"})
+            return self.reply(404, {"message": "Not Found"})
+
+        def do_POST(self):
+            if not self.authed():
+                return
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n) or b"{}")
+            if self.path.split("?")[0] != "/repos/db/musikliste/actions/workflows/update.yml/dispatches":
+                return self.reply(404, {"message": "Not Found"})
+            GH.dispatches.append(body)
+            rid = 1000 + len(GH.runs)
+            check_only = (body.get("inputs") or {}).get("nur_pruefen") == "true"
+            GH.runs[rid] = {"id": rid, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "polls": 0, "done": False,
+                            "neu": GH.onedrive_new, "check": check_only}
+            if GH.legacy or not body.get("return_run_details"):
+                return self.reply(204)
+            return self.reply(200, {"workflow_run_id": rid, "run_url": "x", "html_url": "x"})
+    return G
+
+
+def serve_gh():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_gh_handler())
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd, port
 
@@ -428,8 +524,8 @@ async def main_async(a):
         mask_ok = await pg.evaluate("fetch('logo-maske.png').then(r => r.ok)")
         n_cards = await pg.evaluate("document.querySelectorAll('#settings details.acc').length")
         all_closed = await pg.evaluate("[...document.querySelectorAll('#settings details.acc')].every(d => !d.open)")
-        check("Einstellungen: Seite öffnet über das Zahnrad, 4 zugeklappte Karten, App-Logo im Kopf, DB-42-Logo in den Einstellungen",
-              await pg.is_visible("#settings") and n_cards == 4 and all_closed and logos == [["app-logo.png", True], [True, True]] and mask_ok, f"{n_cards} Karten, Logos {logos}")
+        check("Einstellungen: Seite öffnet über das Zahnrad, 5 zugeklappte Karten (inkl. GitHub-Verbindung), App-Logo im Kopf, DB-42-Logo in den Einstellungen",
+              await pg.is_visible("#settings") and n_cards == 5 and all_closed and logos == [["app-logo.png", True], [True, True]] and mask_ok, f"{n_cards} Karten, Logos {logos}")
         await pg.screenshot(path=os.path.join(a.shots, "10_einstellungen_hell.png"))
         await pg.click("#settings details.acc >> nth=0 >> summary"); await pg.wait_for_timeout(100)
         opened = await pg.evaluate("document.querySelector('#settings details.acc').open")
@@ -514,10 +610,11 @@ async def main_async(a):
         await pg.click("#set-check"); await pg.wait_for_timeout(200)
         st4 = await pg.text_content("#set-status")
         await ctx.set_offline(False)
-        check("'Jetzt auf neue Liste prüfen': aktuell / neue Liste / offline",
-              st1 == "Die Liste ist aktuell." and st2 == "Neue Liste geladen · Stand 15.01.2026" and cnt2 == "5.703" and st4.startswith("Keine Internetverbindung"),
+        check("'Auf neue Liste prüfen' ohne GitHub-Verbindung: aktuell / neue Liste / offline",
+              st1 == "Die Liste ist aktuell (Stand 23.10.2025)." and st2 == "Neue Liste geladen · Stand 15.01.2026 · 5.703 Songs" and cnt2 == "5.703" and st4.startswith("Keine Internetverbindung"),
               f"'{st1}' | '{st2}' | '{st4}'")
-        check("'Offline-Daten neu laden' lädt die Liste komplett neu", st3 == "Offline-Daten neu geladen · 5.703 Songs · Stand 15.01.2026", st3)
+        check("'Neue Liste holen' ohne GitHub-Verbindung lädt die veröffentlichte Liste komplett neu",
+              st3 == "Die Liste war schon aktuell und ist neu geladen · 5.703 Songs · Stand 15.01.2026", st3)
         await pg.click("#set-defaults")
         d_ok = await pg.evaluate("JSON.stringify(window.__ml.SET)")
         check("'Alle Einstellungen zurücksetzen'", json.loads(d_ok) == {"font": "normal", "theme": "auto", "palette": "zeche", "sort": "song", "match": "teil", "accents": True, "density": "ausfuehrlich", "recent": True}, d_ok)
@@ -532,6 +629,77 @@ async def main_async(a):
         check("Hilfe: eigener Knopf neben dem Zahnrad, 6 Themen als Karten, erstes offen, App-Version, schließt wieder",
               hc[0] == 6 and hc[1] and hc[2] == "app-logo.png" and hc[3] == "test" and not await pg.is_visible("#help"), hc)
         await ctx.close()
+        State.current = "A"
+
+        # ---------- GitHub-Verbindung: beide Knöpfe starten wirklich den Lauf (nachgebaute GitHub-API)
+        ghd, ghport = serve_gh()
+        State.current = "A"
+        ctx = await new_ctx("dark"); pg = await open_page(ctx)
+        await pg.evaluate(f"""() => {{ localStorage.setItem('musikliste-github-api', 'http://127.0.0.1:{ghport}');
+                                      localStorage.setItem('musikliste-github-poll', '40'); }}""")
+        await pg.click("#setbtn"); await pg.wait_for_timeout(100)
+        hint0 = await pg.text_content("#set-gh-hint")
+        await pg.click("#acc-github summary")
+        await pg.evaluate("document.querySelector('#set-check').closest('details').open = true")
+        guess = await pg.evaluate("[window.__ml.ghRepoGuess('db42crq.github.io', '/Musikliste-k5bqus/'), window.__ml.ghRepoGuess('127.0.0.1', '/')]")
+        check("GitHub: Repository wird aus der Pages-Adresse erkannt", guess == ["db42crq/Musikliste-k5bqus", ""], guess)
+        await pg.fill("#gh-repo", "db/musikliste"); await pg.fill("#gh-token", "falsch")
+        await pg.click("#gh-save"); await pg.wait_for_function("!document.querySelector('#gh-status').textContent.endsWith('…')")
+        bad = await pg.text_content("#gh-status"); bad_saved = await pg.evaluate("localStorage.getItem('musikliste-github')")
+        await pg.fill("#gh-token", "gut")
+        await pg.click("#gh-save"); await pg.wait_for_function("!document.querySelector('#gh-status').textContent.endsWith('…')")
+        good = await pg.text_content("#gh-status"); gstate = await pg.text_content("#gh-state")
+        tok_field = await pg.input_value("#gh-token"); hint1 = await pg.text_content("#set-gh-hint")
+        await pg.screenshot(path=os.path.join(a.shots, "16_github_verbindung.png"))
+        check("GitHub: falscher Schlüssel wird abgelehnt und nicht gespeichert, richtiger gespeichert",
+              bad.startswith("Nicht gespeichert: Der GitHub-Schlüssel ist ungültig") and bad_saved is None
+              and good == "Gespeichert. Die Verbindung zu db/musikliste funktioniert." and gstate == "Verbunden mit db/musikliste"
+              and tok_field == "" and hint0.startswith("Ohne GitHub-Verbindung") and hint1 == "", f"{bad} | {good} | {gstate}")
+
+        async def press(btn):
+            await pg.click(btn)
+            await pg.wait_for_function("!document.querySelector('#set-status').textContent.endsWith('…') && !document.querySelector('#set-check').disabled", timeout=20000)
+            return await pg.text_content("#set-status")
+
+        GH.onedrive_new = False; GH.dispatches.clear()
+        c1 = await press("#set-check")
+        check("'Auf neue Liste prüfen' startet einen Nur-prüfen-Lauf: OneDrive unverändert",
+              c1 == "Die Liste ist aktuell (Stand 23.10.2025). In OneDrive liegt keine neuere Datei."
+              and GH.dispatches[-1] == {"ref": "main", "inputs": {"nur_pruefen": "true"}, "return_run_details": True}, f"{c1} | {GH.dispatches}")
+        GH.onedrive_new = True
+        c2 = await press("#set-check"); n2 = await pg.text_content("#i-count")
+        check("'Auf neue Liste prüfen' meldet neue Liste in OneDrive, lädt aber noch nichts",
+              c2 == "In OneDrive liegt eine neue Liste. Tippe auf „Neue Liste holen“." and n2 == "5.700" and State.current == "A", f"{c2} | {n2}")
+        await pg.screenshot(path=os.path.join(a.shots, "17_neue_liste_in_onedrive.png"))
+        h1 = await press("#set-reload"); n3 = await pg.text_content("#i-count"); stand3 = await pg.text_content("#stand")
+        check("'Neue Liste holen' startet den Lauf, wartet auf die neue Liste und lädt sie aufs Gerät",
+              h1 == "Neue Liste geladen · 5.703 Songs · Stand 15.01.2026" and n3 == "5.703" and "5.703" in stand3
+              and GH.dispatches[-1] == {"ref": "main", "inputs": {}, "return_run_details": True}, f"{h1} | {n3} | {GH.dispatches[-1]}")
+        await pg.screenshot(path=os.path.join(a.shots, "18_neue_liste_geholt.png"))
+        GH.onedrive_new = False
+        h2 = await press("#set-reload")
+        check("'Neue Liste holen' ohne Änderung in OneDrive: Liste war schon aktuell",
+              h2 == "Die Liste war schon aktuell und ist neu geladen · 5.703 Songs · Stand 15.01.2026", h2)
+        GH.legacy = True
+        c3 = await press("#set-check"); GH.legacy = False
+        check("Ältere GitHub-API ohne Lauf-Nummer: der gestartete Lauf wird trotzdem gefunden",
+              c3 == "Die Liste ist aktuell (Stand 15.01.2026). In OneDrive liegt keine neuere Datei.", c3)
+        GH.fail = True
+        f1 = await press("#set-reload"); GH.fail = False
+        GH.token = "neu"
+        f2 = await press("#set-check"); GH.token = "gut"
+        await ctx.set_offline(True)
+        f3 = await pg.click("#set-reload") or await pg.text_content("#set-status")
+        await ctx.set_offline(False)
+        check("Fehlerfälle: Lauf fehlgeschlagen / Schlüssel abgelaufen / offline, Liste bleibt",
+              f1.startswith("Der GitHub-Lauf ist fehlgeschlagen") and f2.startswith("Der GitHub-Schlüssel ist ungültig oder abgelaufen")
+              and f3.startswith("Keine Internetverbindung") and await pg.text_content("#i-count") == "5.703", f"{f1} | {f2} | {f3}")
+        leaked = [x for x in GH.seen_auth if x and x not in ("Bearer gut", "Bearer falsch")]
+        await pg.click("#gh-remove"); await pg.wait_for_timeout(100)
+        rm = [await pg.text_content("#gh-state"), await pg.evaluate("localStorage.getItem('musikliste-github')")]
+        check("GitHub: Schlüssel geht nur an die GitHub-API, Verbindung lässt sich entfernen",
+              not leaked and rm == ["Nicht verbunden", None], f"{leaked} | {rm}")
+        await ctx.close(); ghd.shutdown()
         State.current = "A"
         # Paletten-Uebersicht (Screenshots)
         for scheme in ("light", "dark"):
@@ -630,8 +798,9 @@ async def main_async(a):
               f"max {p1['max_ms']} ms (gedrosselt {p4['max_ms']} ms)")
         check("Leistung: Ladezeit bei 70.000 Zeilen < 1,5 s", p1["ladezeit_ms"] < 1500, f"{p1['ladezeit_ms']} ms (gedrosselt {p4['ladezeit_ms']} ms)")
         json.dump(perf, open(os.path.join(W, "perf.json"), "w"), ensure_ascii=False, indent=1)
-        errors[:] = [e for e in errors if "ERR_CONTENT_LENGTH_MISMATCH" not in e]  # absichtlicher Abbruch-Test
-        check("Keine JavaScript-Fehler in der Konsole (außer dem absichtlich abgebrochenen Download)", not errors, errors[:5])
+        errors[:] = [e for e in errors if "ERR_CONTENT_LENGTH_MISMATCH" not in e  # absichtlicher Abbruch-Test
+                     and "status of 401" not in e]                          # absichtlich falscher GitHub-Schlüssel
+        check("Keine JavaScript-Fehler in der Konsole (außer abgebrochenem Download und falschem Schlüssel, beides absichtlich)", not errors, errors[:5])
         await browser.close()
     httpd.shutdown()
     json.dump(RESULTS, open(os.path.join(W, "app_results.json"), "w"), ensure_ascii=False, indent=1)
