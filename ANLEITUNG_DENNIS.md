@@ -1,126 +1,114 @@
-# Musikliste: Inbetriebnahme für Dennis
+# Musikliste: Komplette Anleitung für Dennis
 
-Diese Anleitung setzt kein GitHub-Wissen voraus. Rechne mit etwa 45 Minuten.
-Am Ende hast du eine Webadresse wie `https://deinname.github.io/musikliste-k5bqus/`,
-die du deinem Vater schickst. Danach läuft alles von allein.
+Diese Anleitung führt vom Nullpunkt bis zum Alltag. Etwa 45 Minuten für die erste Einrichtung.
+Am Ende hat dein Vater die App auf dem iPhone, und eine neue Liste kommt mit zwei Knopfdrücken (oder automatisch alle 6 Stunden).
 
-**Was du brauchst:** einen Computer mit Browser, den Ordner `musikliste-repo` (aus der ZIP-Datei entpackt)
-und deinen Vater (oder seinen OneDrive-Zugang) für Schritt 5.
+**So hängt alles zusammen:** Vater legt die Liste in seinen OneDrive-Ordner „Musikliste“ → ein GitHub-Lauf holt sie (über den geheimen Link im Secret) und baut daraus die Daten → GitHub Pages stellt die App bereit → das iPhone lädt die Daten und speichert sie für offline.
+
+> **Zwei goldene Regeln aus der Praxis**
+> 1. Dateien immer per **Add file → Upload files** hochladen, **nie** Inhalt kopieren und in den GitHub-Editor einfügen. Beim Einfügen geht die Einrückung kaputt, und Python- und YAML-Dateien funktionieren dann nicht mehr (IndentationError, ungültiger Workflow).
+> 2. Den OneDrive-Link nirgends hinschreiben außer ins Secret `ONEDRIVE_PDF_URL`. Er steht nie im Code und nie im Log.
 
 ---
 
-## Schritt 1: GitHub-Konto anlegen
+## Teil A: OneDrive beim Vater vorbereiten
 
-1. Öffne <https://github.com/signup>.
-2. E-Mail-Adresse, Passwort und einen Benutzernamen eingeben (der Benutzername steht später in der Webadresse,
-   z. B. `dennis-b`). Bestätigungs-Code aus der E-Mail eingeben.
-3. Fragen nach Team/Plan überspringen: Der kostenlose Plan („Free“) reicht.
-4. Empfohlen: Unter **Settings → Password and authentication** die Zwei-Faktor-Anmeldung einschalten.
+### A1. Ordner anlegen und erste Liste hineinlegen
+1. Beim Vater <https://onedrive.live.com> öffnen (mit seinem Microsoft-Konto) → **Eigene Dateien**.
+2. **+ Neu → Ordner**, Name: `Musikliste`.
+3. Den Ordner öffnen und die aktuelle Liste (PDF-Export) hineinziehen. Sie muss **genau `Song-Liste.pdf`** heißen
+   (Groß-/Kleinschreibung egal). Alle anderen Dateien im Ordner (CD-Liste, Konzertliste usw.) werden ignoriert.
+   Anderer Name gewünscht: im Repo unter **Settings → Secrets and variables → Actions → Variables** eine Variable `LISTE_DATEI` anlegen (z. B. `Meine Liste.pdf`).
 
-## Schritt 2: Repository anlegen
+### A2. Ordner teilen und Link kopieren
+1. Zurück zu **Eigene Dateien**, beim Ordner `Musikliste` auf **Teilen** (bzw. Rechtsklick → Teilen).
+2. Linkeinstellungen: **Jeder mit dem Link**, **Kann anzeigen** (nicht bearbeiten). Kein Ablaufdatum, kein Kennwort.
+3. **Link kopieren**. Teile immer den **Ordner**, nicht die Datei: Dann bleibt der Link gleich, auch wenn später eine neue Datei hineinkommt.
 
-Ein „Repository“ ist ein Projektordner bei GitHub.
+### A3. Link prüfen
+1. Ein **privates Browserfenster** öffnen (Edge: Strg+Umschalt+N, Chrome: Strg+Umschalt+N).
+2. Link einfügen. Du musst den Ordner mit der PDF sehen, **ohne** Anmeldung.
+   Fragt OneDrive nach einer Anmeldung: Freigabe aus A2 wiederholen.
 
-1. Oben rechts auf **+** → **New repository**.
-2. **Repository name:** `musikliste-k5bqus` (oder `musikliste-` plus 6 beliebige Zeichen; der Zufallsteil
-   macht die Adresse schwer zu erraten).
-3. **Public** auswählen (nötig für kostenloses GitHub Pages; der OneDrive-Link landet *nicht* darin).
-4. Haken bei **Add a README file** setzen (damit das Repository nicht leer ist).
-5. **Create repository** klicken.
+---
 
-## Schritt 3: GitHub Pages auf „GitHub Actions“ stellen
+## Teil B: GitHub einrichten (einmalig)
 
-1. Im Repository oben auf **Settings** (Zahnrad).
-2. Links **Pages**.
-3. Unter **Build and deployment → Source** die Auswahl **GitHub Actions** wählen. (Nicht „Deploy from a branch“.)
-   Es gibt keinen Speichern-Knopf, die Auswahl gilt sofort.
+Wenn das Repository schon läuft (bei dir: `Musikliste-k5bqus`), überspringe B1 bis B3 und mach bei B4 weiter.
 
-## Schritt 4: OneDrive-Ordner freigeben (mit deinem Vater)
+### B1. Konto und Repository
+1. <https://github.com/signup> → kostenloses Konto.
+2. **+ → New repository**, Name z. B. `musikliste-k5bqus`, **Public**, Haken bei **Add a README file**, **Create repository**.
+   (Public ist für kostenloses Pages nötig. Der OneDrive-Link und der Schlüssel landen nicht darin.)
 
-Empfohlen ist ein **Ordner-Link**, dann ist egal, wie die Export-Datei heißt.
+### B2. Pages einschalten
+**Settings → Pages → Build and deployment → Source: GitHub Actions.** Gilt sofort.
 
-1. Dein Vater öffnet <https://onedrive.live.com> (oder die OneDrive-App am PC) und legt einen Ordner
-   **Musikliste** an.
-2. Er exportiert die Liste aus der CD-Datenbank künftig immer in diesen Ordner (PDF, CSV oder Excel).
-3. Rechtsklick auf den Ordner **Musikliste** → **Teilen**.
-4. Bei den Link-Einstellungen (Zahnrad oder „Jeder mit dem Link…“):
-   **Jeder** bzw. **Jeder mit dem Link** wählen, Berechtigung **Kann anzeigen** (nicht bearbeiten),
-   kein Ablaufdatum, kein Kennwort.
-5. **Link kopieren**. Er sieht etwa so aus: `https://1drv.ms/f/c/…` oder `https://onedrive.live.com/…`.
-6. Den Link schickt er dir (z. B. per Mail). Du brauchst ihn nur einmal, in Schritt 5.
+### B3. Dateien hochladen
+1. ZIP `musikliste-repo.zip` entpacken.
+2. Im Repository **Add file → Upload files**, den **Inhalt** des Ordners `musikliste-repo` hineinziehen (`site`, `tools`, `tests`, `manual`, `state.json`, `README.md`, Anleitungen). **Commit changes**.
+3. Die Workflow-Datei: Windows sperrt oder versteckt den Ordner `.github` beim Hochladen oft („Ordnerzugriff verweigert“). Deshalb so:
+   - Gibt es im Repo noch keinen Ordner `.github`: **Add file → Create new file**, Name `.github/workflows/platzhalter.txt`, ein Wort hineinschreiben, Commit. Damit existiert der Ordner.
+   - Dann im Repo in `.github` → `workflows` gehen, dort **Add file → Upload files** und die Datei `update.yml` (aus `upload_workflow/`) hineinziehen. Commit. (Den Platzhalter kannst du danach löschen.)
+   - Gibt es `update.yml` schon: genauso hochladen, gleicher Name ersetzt die alte Datei.
 
-> Notlösung Datei-Link: Teilt dein Vater nur die PDF-Datei selbst, muss er sie bei jedem Export
-> **am selben Ort mit demselben Namen ersetzen**, nicht löschen und neu anlegen. Sonst ändert sich der Link.
+### B4. Secret mit dem Link anlegen oder austauschen
+1. **Settings → Secrets and variables → Actions**.
+2. Neu: **New repository secret**, Name genau `ONEDRIVE_PDF_URL`, Wert = Link aus A2. **Add secret**.
+   Austauschen: beim vorhandenen Secret auf den Stift (**Update**), neuen Link einfügen, speichern.
+3. Nur den Link einfügen, ohne Leerzeichen oder Zeilenumbruch.
 
-## Schritt 5: Secret ONEDRIVE_PDF_URL anlegen
+### B5. Ersten Lauf starten
+1. **Actions → Liste aktualisieren → Run workflow → Run workflow**.
+   (Haken „Liste neu bauen“ erzwingt einen Neubau, auch wenn die Datei gleich ist.)
+2. Nach 1 bis 3 Minuten: **grüner Haken** = gut. Rotes X = Teil F.
+3. Im Log „Liste herunterladen“ steht `[I22]` mit dem gewählten Dateinamen, bei „Liste parsen“ `ERGEBNIS: OK, … Songs, Stand …`.
 
-Ein „Secret“ ist ein geheimer Wert, den nur der automatische Lauf lesen kann. Niemand sieht ihn,
-auch nicht im Log.
+### B6. App-Adresse prüfen
+1. **Settings → Pages**: „Your site is live at …“ (bei dir `https://db42crq.github.io/Musikliste-k5bqus/`).
+2. Auf deinem Handy öffnen. Oben steht „Liste vom TT.MM.JJJJ · … Songs“. Kurz etwas suchen.
 
-1. Im Repository **Settings** → links **Secrets and variables** → **Actions**.
-2. Grüner Knopf **New repository secret**.
-3. **Name:** `ONEDRIVE_PDF_URL` (genau so, Großbuchstaben, Unterstriche).
-4. **Secret:** den Link aus Schritt 4 einfügen. Nur den Link, ohne Leerzeichen, ohne Anführungszeichen.
-5. **Add secret**.
+---
 
-(Der Name bleibt `ONEDRIVE_PDF_URL`, auch wenn es ein Ordner-Link ist.)
+## Teil C: Schlüssel für die Knöpfe „Auf neue Liste prüfen“ und „Neue Liste holen“
 
-## Schritt 6: Dateien hochladen
+Ohne Schlüssel sieht die App nur die zuletzt veröffentlichte Liste. Mit Schlüssel startet sie selbst den GitHub-Lauf und schaut direkt in OneDrive.
 
-1. Im Repository oben auf **Code** (Startseite des Repositorys).
-2. **Add file** → **Upload files**.
-3. Öffne auf deinem Computer den Ordner `musikliste-repo` und ziehe **seinen Inhalt** (nicht den Ordner selbst)
-   in das Browserfenster: `site`, `tools`, `tests`, `manual`, `state.json`, `README.md`, `.gitignore`
-   und `.github`.
-4. Unten **Commit changes** klicken.
-5. Prüfen: Auf der Startseite müssen jetzt die Ordner `site`, `tools`, `tests`, `manual` und **`.github`** stehen.
+1. GitHub → Profilbild → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+2. Name „Musikliste App“, Ablauf so lang wie möglich (Erinnerung im Kalender eintragen).
+3. **Repository access: Only select repositories** → nur das Musikliste-Repo.
+4. **Permissions → Repository permissions → Actions: Read and write.** Sonst nichts.
+5. **Generate token**, Schlüssel kopieren (er wird nur einmal angezeigt). Am einfachsten per Nachricht an das Vater-iPhone schicken und dort kopieren, danach die Nachricht löschen.
 
-### Falls der Ordner `.github` fehlt (häufig!)
+Der Schlüssel kann nur Läufe dieses Repos starten und ansehen, nichts lesen oder ändern. Er liegt nur auf dem iPhone, nie im Repository.
 
-Mac und Windows verstecken Ordner, die mit einem Punkt beginnen. Dann die Workflow-Datei von Hand anlegen:
+---
 
-1. **Add file** → **Create new file**.
-2. In das Namensfeld genau eintippen: `.github/workflows/update.yml`
-   (beim Tippen der Schrägstriche entstehen automatisch die Ordner).
-3. Die Datei `musikliste-repo/.github/workflows/update.yml` auf deinem Computer mit einem Texteditor öffnen
-   (Mac: TextEdit, Windows: Editor), alles markieren, kopieren und in das große Feld einfügen.
-   (Versteckte Dateien zeigen: Mac im Finder `Cmd + Shift + .`, Windows im Explorer *Ansicht → Ausgeblendete Elemente*.)
-4. **Commit changes…** → **Commit changes**.
+## Teil D: App auf dem iPhone des Vaters einrichten
 
-Genauso mit `.gitignore` (optional, nicht nötig für den Betrieb).
+1. In **Safari** die App-Adresse aus B6 öffnen.
+2. **Teilen** (Viereck mit Pfeil) → **Zum Home-Bildschirm** → **Hinzufügen**.
+3. Die App **über das neue Symbol** öffnen (wichtig: das Symbol hat einen eigenen Speicher, getrennt von Safari).
+4. Zahnrad → **GitHub-Verbindung**: Repository steht schon drin, Schlüssel einfügen → **Speichern und testen** → „Gespeichert. Die Verbindung … funktioniert.“
+5. Zahnrad → **Liste & Aktualisierung → Auf neue Liste prüfen**. Nach etwa 1 Minute: „Die Liste ist aktuell …“.
+6. Schrift, Hell/Dunkel und Farbwelt nach Geschmack einstellen. **ANLEITUNG_VATER.pdf** ausdrucken und dazulegen.
 
-## Schritt 7: Ersten Lauf starten
+---
 
-Das Hochladen startet meist schon automatisch einen Lauf. So startest du ihn selbst:
+## Teil E: Alltag
 
-1. Im Repository oben **Actions**.
-2. Falls ein Hinweis „Workflows aren't being run on this repository“ kommt: **I understand my workflows, go ahead and enable them**.
-3. Links **Liste aktualisieren** → rechts **Run workflow** → grüner Knopf **Run workflow**.
-4. Nach wenigen Sekunden erscheint ein Lauf. Draufklicken, dann auf **aktualisieren**, um die Schritte zu sehen.
-   Ein Lauf dauert 1 bis 5 Minuten.
-5. **Grüner Haken** = alles gut. **Rotes X** = siehe „Fehlersuche“ unten.
-
-## Schritt 8: Adresse prüfen
-
-1. Im erfolgreichen Lauf steht beim Job oben die Adresse (z. B. `https://dennis-b.github.io/musikliste-k5bqus/`).
-   Alternativ: **Settings → Pages**, dort „Your site is live at …“.
-2. Adresse auf dem eigenen Handy öffnen. Oben muss stehen: **„Liste vom TT.MM.JJJJ · 66.123 Songs“**
-   (deine echte Anzahl).
-3. Kurz testen: einen Interpreten suchen, einen Buchstaben im Filter antippen.
-4. Adresse an deinen Vater schicken, zusammen mit **ANLEITUNG_VATER.pdf**.
-
-## So läuft es danach
-
-- Zusätzlich können die Knöpfe in der App einen Lauf starten (Abschnitt 9). Alle 6 Stunden prüft GitHub, ob sich die Datei in OneDrive geändert hat. Nur dann wird neu gebaut.
-- **Sofort aktualisieren:** Actions → Liste aktualisieren → Run workflow
-  (Haken „Liste neu bauen, auch wenn sie unverändert ist“ erzwingt einen Neubau).
+- **Neue Liste:** Vater speichert den neuen Export wieder als `Song-Liste.pdf` im Ordner (alte Datei ersetzen; den **Ordner** nie löschen, sonst ist der Link weg).
+- **In der App:** **Auf neue Liste prüfen** (ca. 1 Minute). Liegt eine neue Liste in OneDrive, wird **Neue Liste holen** aktiv. Antippen, nach 1 bis 3 Minuten steht „Neue Liste geladen · … Songs · Stand …“.
+- **Automatisch:** Alle 6 Stunden schaut GitHub selbst nach. Die App lädt eine neue Liste beim nächsten Öffnen mit Internet.
+- **Von Hand:** Actions → Liste aktualisieren → Run workflow.
 - Schlägt ein Lauf fehl, bleibt die alte Liste online und du bekommst eine E-Mail von GitHub.
-- Die App auf dem iPhone holt die neue Liste beim nächsten Öffnen mit Internet und zeigt kurz
-  „Neue Liste geladen · Stand …“.
+- **Schlüssel läuft ab:** App meldet „GitHub-Schlüssel ungültig oder abgelaufen“ → neuen Schlüssel (Teil C) erzeugen und in der App eintragen.
+- **iPhone verloren:** Schlüssel auf GitHub löschen (Fine-grained tokens → Delete).
+- **Updates von mir:** ZIP entpacken, Inhalt per **Upload files** in die oberste Ebene des Repos. Ändert sich `update.yml`, separat wie in B3 in `.github/workflows` hochladen.
 
 ---
 
-## Fehlersuche
+## Teil F: Fehlersuche
 
 So findest du die Meldungen: **Actions** → den roten Lauf anklicken → Job **aktualisieren** →
 den roten Schritt aufklappen. Jede Meldung hat einen Code in eckigen Klammern, z. B. `[E30]`.
@@ -135,12 +123,12 @@ Der OneDrive-Link steht **nie** im Log. Du kannst Logs also gefahrlos weitergebe
 | `[I05]` | Notlösung aktiv: `manual/liste.pdf` (oder .csv/.xlsx) wird benutzt, OneDrive wird nicht gefragt. | Normal, wenn gewollt. Sonst die Datei in `manual/` löschen. |
 | `[I10]` | Link-Typ erkannt (`personal` = privates OneDrive, `sharepoint`, `unbekannt`), Host und Länge. | Nur Info. Länge hilft beim Vergleich mit dem kopierten Link. |
 | `[W10]` | Host ist weder 1drv.ms/onedrive.live.com noch sharepoint.com. | Prüfen, ob wirklich ein OneDrive-Link im Secret steht. |
-| `[E10]` | **Secret fehlt oder ist leer.** | Schritt 5 wiederholen. Name genau `ONEDRIVE_PDF_URL`. |
+| `[E10]` | **Secret fehlt oder ist leer.** | B4 wiederholen. Name genau `ONEDRIVE_PDF_URL`. |
 | `[E11]` | **Secret ist kein Link** (beginnt nicht mit `https://` oder enthält Leerzeichen). | Secret neu anlegen (gleicher Name, **Update**), nur den Link einfügen. |
 | `[I20]` | Ergebnis des Ordner-Listings mit HTTP-Status und Antwortart. | Siehe Tabelle „Antwortarten“ unten. |
 | `[I21]` | Ordner erkannt, Liste der Dateien mit Größe und Änderungsdatum. | Prüfen, ob die neueste Export-Datei dabei ist. |
-| `[I22]` | Diese Datei wurde gewählt (neueste; bei < 10 min Abstand CSV vor Excel vor PDF). | Falls die falsche gewählt wird: alte Exporte aus dem Ordner löschen. |
-| `[E21]` | **Ordner enthält keine .pdf, .csv oder .xlsx.** | Vater soll in den freigegebenen Ordner exportieren. |
+| `[I22]` | Diese Datei wurde gewählt. Es zählt nur `Song-Liste.pdf` (Groß-/Kleinschreibung egal), alles andere im Ordner wird ignoriert. | Info. |
+| `[E21]` | **Im Ordner fehlt `Song-Liste.pdf`.** Die Liste `[I21]` darüber zeigt, was drinliegt. | Datei genau so benennen (z. B. „Song Liste.pdf“ oder „Song-Liste (1).pdf“ zählt nicht). |
 | `[I25]` | Anonymes Sitzungs-Token („Badger“) für das neue OneDrive-Verfahren erhalten. | Info. |
 | `[W25]` | Token nicht erhalten (HTTP-Status dahinter). Dann bleiben nur die alten Wege, die bei vielen privaten Konten mit 401 scheitern. | Lauf später wiederholen. Bleibt es: Notlösung `manual/liste.pdf` und mir das Log schicken. |
 | `[I26]` | 1drv.ms-Kurzlink aufgelöst, mit oder ohne „redeem-Code“. | Info. |
@@ -149,7 +137,7 @@ Der OneDrive-Link steht **nie** im Log. Du kannst Logs also gefahrlos weitergebe
 | `[W30]` | Ein Versuch einer Variante ist fehlgeschlagen (Variante, Versuch x/3, HTTP-Status, Antwortart, Weiterleitungen). | Nur Info, solange danach `[I31]` kommt. |
 | `[I31]` | **Erfolgreich** mit V1, V2, V3 oder V4 (V4 = neues Verfahren für private Konten). | Alles gut. |
 | `[E30]` | **Keine Variante hat eine Datei geliefert.** Darunter je Variante die letzte Antwort. | Siehe „Antwortarten“. Wenn nichts hilft: Notlösung `manual/liste.pdf`. |
-| `[E31]` | Muster „Anmeldeseite + HTTP 401“. | Link in einem **privaten Browserfenster** öffnen (Edge: Strg+Umschalt+N). Fragt OneDrive nach einer Anmeldung, ist die Freigabe nicht „Jeder mit dem Link“: neu freigeben (Schritt 4), Secret ersetzen. Zeigt das Fenster den Ordner ohne Anmeldung, liegt es am Abruf: Log schicken. |
+| `[E31]` | Muster „Anmeldeseite + HTTP 401“. | Link in einem **privaten Browserfenster** öffnen (Edge: Strg+Umschalt+N). Fragt OneDrive nach einer Anmeldung, ist die Freigabe nicht „Jeder mit dem Link“: neu freigeben (A2), Secret ersetzen. Zeigt das Fenster den Ordner ohne Anmeldung, liegt es am Abruf: Log schicken. |
 | `[I40]` | Datei geladen: Typ, Größe, SHA-256. | Info. |
 | `[I41]` | **Geändert**, die Liste wird neu gebaut. | Info. |
 | `[I42]` | **Unverändert**, es wird nichts veröffentlicht. | Alles gut, grüner Lauf. |
@@ -159,7 +147,7 @@ Der OneDrive-Link steht **nie** im Log. Du kannst Logs also gefahrlos weitergebe
 
 | Meldung | Bedeutung | Was tun |
 |---|---|---|
-| `HTML-Anmeldeseite` | OneDrive verlangt eine Anmeldung. Der Link ist nicht „Jeder mit dem Link“ oder wurde widerrufen. | Schritt 4 wiederholen: Linkeinstellung **Jeder**, **Kann anzeigen**. Neuen Link ins Secret. |
+| `HTML-Anmeldeseite` | OneDrive verlangt eine Anmeldung. Der Link ist nicht „Jeder mit dem Link“ oder wurde widerrufen. | A2 wiederholen: Linkeinstellung **Jeder**, **Kann anzeigen**. Neuen Link ins Secret. |
 | `HTML-Seite (Vorschau statt Datei)` | OneDrive zeigt die Vorschau-Webseite statt der Datei. Bei V1 mit privaten Links häufig. | Normal, wenn V2 oder V3 danach klappt. |
 | `HTTP 401` / `Fehler-JSON (code=unauthenticated … UnauthenticatedVroomException)` | Beim **alten** Verfahren (api.onedrive.com) normal: Microsoft lässt dort bei vielen privaten Konten keine anonymen Abrufe mehr zu. Das neue Verfahren (`[I25]`, „privat neu“, V4) übernimmt dann. | Nur ein Problem, wenn auch „privat neu“/V4 scheitert, siehe `[E31]`. |
 | `HTTP 403` | Zugriff verweigert (Freigabe entfernt oder eingeschränkt). | Freigabe prüfen, neu teilen. |
@@ -199,7 +187,7 @@ Bei einem Fehler bleibt die alte Liste online. Darüber steht, welche Prüfung f
 
 ### Schritt „Auf GitHub Pages veröffentlichen“
 
-- Fehler `Get Pages site failed` oder `Not Found`: Schritt 3 fehlt (Pages-Quelle **GitHub Actions**).
+- Fehler `Get Pages site failed` oder `Not Found`: B2 fehlt (Pages-Quelle **GitHub Actions**).
 - Fehler „Branch main is not allowed to deploy to github-pages“: Settings → Environments → github-pages →
   bei „Deployment branches“ `main` erlauben.
 
@@ -215,16 +203,17 @@ Zurück zu OneDrive: `manual/liste.pdf` löschen.
 Mit Python auf dem eigenen Rechner: `python tools/build_data.py --pdf datei.pdf --out site/`
 erzeugt dieselben Dateien und den Bericht `parse_report.md`.
 
-## 9. Knöpfe „Auf neue Liste prüfen“ und „Neue Liste holen“ (GitHub-Verbindung)
 
-Ohne Verbindung sieht die App nur die zuletzt veröffentlichte Liste (OneDrive wird automatisch alle 6 Stunden abgeglichen). Mit Verbindung schauen die Knöpfe direkt in OneDrive nach:
-- **Auf neue Liste prüfen** startet einen kurzen Lauf, der nur nachsieht (baut nichts, ca. 1 Minute).
-- **Neue Liste holen** startet den normalen Lauf und lädt die neue Liste danach aufs Gerät (1 bis 3 Minuten).
+### Lauf aus der App (Knöpfe)
 
-Einrichten (einmal pro iPhone):
-1. GitHub → Profilbild → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
-2. Name „Musikliste App“, Ablauf so lang wie möglich. Repository access: **Only select repositories** → nur dein Musikliste-Repo.
-3. Permissions → Repository permissions → **Actions: Read and write**. Sonst nichts. Generate token, Schlüssel kopieren.
-4. In der App: Einstellungen → GitHub-Verbindung → Repository prüfen (wird erkannt) → Schlüssel einfügen → **Speichern und testen**.
-
-Der Schlüssel liegt nur auf diesem Gerät, nie im Repository. Er kann nur Läufe dieses Repos starten. Bei Verlust des iPhones: Token auf GitHub löschen. Läuft er ab, meldet die App „Schlüssel ungültig oder abgelaufen“: neuen erzeugen und eintragen.
+| Code / Meldung | Bedeutung | Was tun |
+|---|---|---|
+| `[I60]` | Plan: Ereignis, geändert ja/nein, bauen/veröffentlichen. | Info. |
+| `[I61]` | Nur-prüfen-Lauf (Knopf „Auf neue Liste prüfen“): baut und speichert nichts. | Info. |
+| `[I62]` / `[I63]` | In OneDrive liegt eine neue Liste / keine neue Liste. Die App liest das Ergebnis an den Schrittnamen „Ergebnis: …“ ab (nicht umbenennen). | Info. |
+| App: „Die Workflow-Datei auf GitHub ist noch die alte (HTTP 422 …)“ | `update.yml` kennt „nur prüfen“ nicht oder ist kaputt eingefügt. | `update.yml` neu per Upload in `.github/workflows` (B3). |
+| App: „GitHub-Schlüssel ist ungültig oder abgelaufen“ | HTTP 401. | Neuer Schlüssel (Teil C), in der App eintragen. |
+| App: „Schlüssel darf den Lauf nicht starten“ | HTTP 403/404: falsches Repository oder Recht „Actions“ fehlt. | Schlüssel prüfen: nur dieses Repo, Actions: Read and write. |
+| App: „GitHub antwortet gerade nicht richtig (HTTP …)“ | Anderer Fehler, Code und Grund stehen in Klammern. | Screenshot an mich. |
+| App: „Der GitHub-Lauf ist fehlgeschlagen“ | Lauf rot. | Actions → roten Lauf öffnen, Code nachschlagen. |
+| App: „GitHub braucht gerade sehr lange“ | Lauf nach 12 Minuten nicht fertig (GitHub-Warteschlange). | Später erneut prüfen. |

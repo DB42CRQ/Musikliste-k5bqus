@@ -181,10 +181,11 @@ def main():
         os.makedirs(f"{W}/ordner", exist_ok=True)
         shutil.copy(syn, f"{W}/ordner/Musikliste.pdf")
         cfg(v1="login", v3="404", classic_401=True, badger="ok", pc_folder=True,
-            folder=[{"name": "Musikliste.pdf", "file": f"{W}/ordner/Musikliste.pdf", "modified": "2025-10-23T10:05:00Z"}])
+            folder=[{"name": "Song-Liste.pdf", "file": f"{W}/ordner/Musikliste.pdf", "modified": "2025-10-23T10:05:00Z"},
+                    {"name": "CD-Liste.pdf", "file": f"{W}/ordner/Musikliste.pdf", "modified": "2025-12-01T10:05:00Z"}])
         c, o, leak = fetch(name="badger_ordner")
         check("Wie Dennis' Echtlauf (altes API 401, V1 Anmeldeseite, V3 404) mit Ordner-Link: neues Verfahren (Badger) lädt die Datei",
-              c == 0 and "[I25]" in o and "Gewählt: Musikliste.pdf" in o and not leak and "TOK123" not in o,
+              c == 0 and "[I25]" in o and "Gewählt: Song-Liste.pdf" in o and not leak and "TOK123" not in o,
               [l.split("] ", 2)[-1] for l in o.splitlines() if "[I20]" in l][:2])
         cfg(v1="login", v3="404", classic_401=True, badger="ok", pc="pdf")
         c, o, leak = fetch(name="badger_datei")
@@ -203,18 +204,29 @@ def main():
         cfg(folder=[{"name": "Musikliste.pdf", "file": f"{W}/ordner/Musikliste.pdf", "modified": "2025-10-23T10:05:00Z"},
                     {"name": "Musikliste.csv", "file": f"{W}/ordner/Musikliste.csv", "modified": "2025-10-23T10:00:00Z"},
                     {"name": "alt.pdf", "file": f"{W}/ordner/Musikliste.pdf", "modified": "2024-01-01T10:00:00Z"}])
-        c, o, leak = fetch(name="ordner_csv")
+        c, o, leak = fetch(name="ordner_csv", extra={"LISTE_DATEI": "*"})
         check("Ordner-Link: PDF und CSV < 10 min auseinander → CSV hat Vorrang", c == 0 and "Gewählt: Musikliste.csv" in o and not leak,
               [l for l in o.splitlines() if "[I22]" in l][0].split("] ", 2)[-1] if "[I22]" in o else o[-200:])
         out = open(env["GITHUB_OUTPUT"]).read()
         check("Ordner-Link: stand = Änderungsdatum in OneDrive (2025-10-23)", "stand=2025-10-23" in out.splitlines()[-2:][0] or "stand=2025-10-23" in out)
         cfg(folder=[{"name": "Musikliste.pdf", "file": f"{W}/ordner/Musikliste.pdf", "modified": "2025-10-23T12:00:00Z"},
                     {"name": "Musikliste.csv", "file": f"{W}/ordner/Musikliste.csv", "modified": "2025-10-23T10:00:00Z"}])
-        c, o, leak = fetch(name="ordner_pdf")
+        c, o, leak = fetch(name="ordner_pdf", extra={"LISTE_DATEI": "*"})
         check("Ordner-Link: PDF 2 h neuer als CSV → neueste Datei (PDF)", c == 0 and "Gewählt: Musikliste.pdf" in o)
         cfg(folder=[{"name": "notiz.txt", "file": f"{W}/ordner/Musikliste.csv", "modified": "2025-10-23T12:00:00Z"}])
-        c, o, leak = fetch(name="ordner_leer")
+        c, o, leak = fetch(name="ordner_leer", extra={"LISTE_DATEI": "*"})
         check("Ordner ohne passende Datei → [E21], Exit 12", c == 12 and "[E21]" in o)
+        # Ordner wie beim Vater (JUKEBOX): viele PDFs, nur „Song-Liste.pdf“ zählt
+        jb = ["CD-Liste.pdf", "CD-Zugänge.pdf", "Einkaufsliste.pdf", "Konzertliste nach Datum.pdf", "Konzertliste nach Ort.pdf"]
+        cfg(folder=[{"name": n, "file": f"{W}/ordner/Musikliste.pdf", "modified": "2026-12-12T10:00:00Z"} for n in jb]
+                   + [{"name": "song-liste.PDF", "file": f"{W}/ordner/Musikliste.pdf", "modified": "2026-11-01T10:00:00Z"}])
+        c, o, leak = fetch(name="jukebox")
+        check("Ordner mit vielen PDFs: nur „Song-Liste.pdf“ (Groß-/Kleinschreibung egal), auch wenn andere neuer sind",
+              c == 0 and "Gewählt: song-liste.PDF" in o and not leak, [l.split("] ", 2)[-1] for l in o.splitlines() if "[I22]" in l])
+        cfg(folder=[{"name": n, "file": f"{W}/ordner/Musikliste.pdf", "modified": "2026-12-12T10:00:00Z"} for n in jb])
+        c, o, leak = fetch(name="jukebox_ohne")
+        check("„Song-Liste.pdf“ fehlt → [E21] nennt den Dateinamen, Exit 12, andere PDFs werden nicht genommen",
+              c == 12 and "keine Datei namens „Song-Liste.pdf“" in o, [l.split("] ", 2)[-1] for l in o.splitlines() if "[E21]" in l])
 
         # ---------------- 5. Unverändert / +3 Zeilen (ganzer Ablauf wie im Workflow)
         cfg(v1="pdf")

@@ -30,7 +30,7 @@
 
 ## Neue Liste
 
-Exportiere die Liste wie bisher in den OneDrive-Ordner **Musikliste**.
+Exportiere die Liste wie bisher in den OneDrive-Ordner und nenne sie **Song-Liste.pdf**.
 **Ersetze die Datei, lösche den Ordner nicht.**
 Die App holt die neue Liste von selbst, sobald du sie mit Internet öffnest.
 Oben steht immer, von wann die Liste ist.

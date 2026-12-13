@@ -274,11 +274,23 @@ def parse_time(s: str):
         return None
 
 
+# Nur diese Datei im Ordner zaehlt (Gross-/Kleinschreibung egal). "*" = alte Regel (neueste passende Datei).
+LISTE_DATEI = (os.environ.get("LISTE_DATEI") or "Song-Liste.pdf").strip()
+
+
+def name_matches(name: str) -> bool:
+    if LISTE_DATEI == "*":
+        return True
+    return name.strip().casefold() == LISTE_DATEI.casefold()
+
+
 def pick_file(items):
-    """Neueste Datei; innerhalb von 10 Minuten: CSV vor XLSX vor PDF."""
+    """Nur Dateien mit dem Namen LISTE_DATEI; davon die neueste (bei "*": innerhalb von 10 Minuten CSV vor XLSX vor PDF)."""
     cands = []
     for it in items:
         name = it.get("name", "")
+        if not name_matches(name):
+            continue
         ext = os.path.splitext(name)[1].lower()
         if ext not in PRIO or "folder" in it:
             continue
@@ -323,12 +335,17 @@ def try_folder(link: str, kind: str):
             log("I21", f"  - {it.get('name')} · {it.get('size', '?')} Bytes · geändert {it.get('lastModifiedDateTime', '?')}")
         chosen, cands = pick_file(items)
         if not chosen:
-            log("E21", "Der Ordner enthält keine .pdf-, .csv- oder .xlsx-Datei.")
-            gh_error("[E21] Der OneDrive-Ordner enthält keine .pdf-, .csv- oder .xlsx-Datei.")
+            if LISTE_DATEI == "*":
+                log("E21", "Der Ordner enthält keine .pdf-, .csv- oder .xlsx-Datei.")
+                gh_error("[E21] Der OneDrive-Ordner enthält keine .pdf-, .csv- oder .xlsx-Datei.")
+            else:
+                log("E21", f"Im Ordner liegt keine Datei namens „{LISTE_DATEI}“ (Groß-/Kleinschreibung egal). "
+                           f"Alle anderen Dateien werden absichtlich ignoriert. Datei genau so benennen.")
+                gh_error(f"[E21] Im OneDrive-Ordner fehlt die Datei „{LISTE_DATEI}“.")
             return None, 12
         t, ext, it = chosen
         log("I22", f"Gewählt: {it.get('name')} (geändert {it.get('lastModifiedDateTime')}, "
-                   f"{len(cands)} passende Dateien, Regel: neueste; bei < 10 min Abstand CSV vor XLSX vor PDF)")
+                   f"{len(cands)} passende Datei(en), Regel: nur „{LISTE_DATEI}“, andere Dateien im Ordner werden ignoriert)")
         dl = it.get("@content.downloadUrl") or it.get("@microsoft.graph.downloadUrl")
         tries = []
         if dl:
