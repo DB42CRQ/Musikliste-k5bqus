@@ -129,6 +129,8 @@ class GH:
     legacy = False        # alte API: Dispatch antwortet 204 ohne Lauf-Nummer
     fail = False          # Lauf endet mit Fehler
     onedrive_new = False  # in OneDrive liegt eine neue Liste
+    branch = "main"
+    old_wf = False
     after_build = "B"     # diese Datenversion liefert die Seite nach einem Bau aus
     runs = {}
     dispatches = []
@@ -168,6 +170,8 @@ def make_gh_handler():
                 return
             path = self.path.split("?")[0]
             pre = "/repos/db/musikliste/actions"
+            if path == "/repos/db/musikliste":
+                return self.reply(200, {"default_branch": GH.branch})
             if path == pre + "/workflows/update.yml":
                 return self.reply(200, {"id": 1, "name": "Liste aktualisieren", "path": ".github/workflows/update.yml"})
             if path == pre + "/workflows/update.yml/runs":
@@ -202,6 +206,10 @@ def make_gh_handler():
             if self.path.split("?")[0] != "/repos/db/musikliste/actions/workflows/update.yml/dispatches":
                 return self.reply(404, {"message": "Not Found"})
             GH.dispatches.append(body)
+            if GH.old_wf and body.get("inputs"):
+                return self.reply(422, {"message": "Unexpected inputs provided: [\"nur_pruefen\"]"})
+            if body.get("ref") != GH.branch:
+                return self.reply(422, {"message": "No ref found for: " + body.get("ref", "")})
             rid = 1000 + len(GH.runs)
             check_only = (body.get("inputs") or {}).get("nur_pruefen") == "true"
             GH.runs[rid] = {"id": rid, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "polls": 0, "done": False,
@@ -604,8 +612,7 @@ async def main_async(a):
         State.current = "B"
         await pg.click("#set-check"); await pg.wait_for_function("!document.querySelector('#set-status').textContent.endsWith('…')")
         st2 = await pg.text_content("#set-status"); cnt2 = await pg.text_content("#i-count")
-        await pg.click("#set-reload"); await pg.wait_for_function("!document.querySelector('#set-status').textContent.endsWith('…')")
-        st3 = await pg.text_content("#set-status")
+        st3 = [await pg.is_disabled("#set-reload"), await pg.text_content("#set-reload-hint")]
         await ctx.set_offline(True)
         await pg.click("#set-check"); await pg.wait_for_timeout(200)
         st4 = await pg.text_content("#set-status")
@@ -613,8 +620,8 @@ async def main_async(a):
         check("'Auf neue Liste prüfen' ohne GitHub-Verbindung: aktuell / neue Liste / offline",
               st1 == "Die Liste ist aktuell (Stand 23.10.2025)." and st2 == "Neue Liste geladen · Stand 15.01.2026 · 5.703 Songs" and cnt2 == "5.703" and st4.startswith("Keine Internetverbindung"),
               f"'{st1}' | '{st2}' | '{st4}'")
-        check("'Neue Liste holen' ohne GitHub-Verbindung lädt die veröffentlichte Liste komplett neu",
-              st3 == "Die Liste war schon aktuell und ist neu geladen · 5.703 Songs · Stand 15.01.2026", st3)
+        check("'Neue Liste holen' ist ausgegraut, solange die Prüfung nichts Neues gefunden hat",
+              st3[0] and st3[1].startswith("„Neue Liste holen“ wird aktiv"), st3)
         await pg.click("#set-defaults")
         d_ok = await pg.evaluate("JSON.stringify(window.__ml.SET)")
         check("'Alle Einstellungen zurücksetzen'", json.loads(d_ok) == {"font": "normal", "theme": "auto", "palette": "zeche", "sort": "song", "match": "teil", "accents": True, "density": "ausfuehrlich", "recent": True}, d_ok)
@@ -666,8 +673,15 @@ async def main_async(a):
         check("'Auf neue Liste prüfen' startet einen Nur-prüfen-Lauf: OneDrive unverändert",
               c1 == "Die Liste ist aktuell (Stand 23.10.2025). In OneDrive liegt keine neuere Datei."
               and GH.dispatches[-1] == {"ref": "main", "inputs": {"nur_pruefen": "true"}, "return_run_details": True}, f"{c1} | {GH.dispatches}")
+        dis1 = await pg.is_disabled("#set-reload")
         GH.onedrive_new = True
         c2 = await press("#set-check"); n2 = await pg.text_content("#i-count")
+        en1 = not await pg.is_disabled("#set-reload")
+        await pg.reload(); await pg.wait_for_function("window.__ready === true")
+        await pg.click("#setbtn"); await pg.evaluate("document.querySelector('#set-check').closest('details').open = true")
+        en2 = not await pg.is_disabled("#set-reload")
+        check("'Neue Liste holen' wird erst aktiv, wenn eine neue Liste gefunden wurde, auch nach Neustart",
+              dis1 and en1 and en2, [dis1, en1, en2])
         check("'Auf neue Liste prüfen' meldet neue Liste in OneDrive, lädt aber noch nichts",
               c2 == "In OneDrive liegt eine neue Liste. Tippe auf „Neue Liste holen“." and n2 == "5.700" and State.current == "A", f"{c2} | {n2}")
         await pg.screenshot(path=os.path.join(a.shots, "17_neue_liste_in_onedrive.png"))
@@ -676,25 +690,35 @@ async def main_async(a):
               h1 == "Neue Liste geladen · 5.703 Songs · Stand 15.01.2026" and n3 == "5.703" and "5.703" in stand3
               and GH.dispatches[-1] == {"ref": "main", "inputs": {}, "return_run_details": True}, f"{h1} | {n3} | {GH.dispatches[-1]}")
         await pg.screenshot(path=os.path.join(a.shots, "18_neue_liste_geholt.png"))
+        dis2 = await pg.is_disabled("#set-reload")
+        check("Nach dem Holen ist 'Neue Liste holen' wieder ausgegraut", dis2)
         GH.onedrive_new = False
-        h2 = await press("#set-reload")
-        check("'Neue Liste holen' ohne Änderung in OneDrive: Liste war schon aktuell",
-              h2 == "Die Liste war schon aktuell und ist neu geladen · 5.703 Songs · Stand 15.01.2026", h2)
         GH.legacy = True
         c3 = await press("#set-check"); GH.legacy = False
         check("Ältere GitHub-API ohne Lauf-Nummer: der gestartete Lauf wird trotzdem gefunden",
               c3 == "Die Liste ist aktuell (Stand 15.01.2026). In OneDrive liegt keine neuere Datei.", c3)
+        GH.old_wf = True
+        w1 = await press("#set-check"); GH.old_wf = False
+        GH.branch = "master"
+        w2 = await press("#set-check"); GH.branch = "main"
+        check("Alte Workflow-Datei wird klar gemeldet, anderer Standard-Branch funktioniert",
+              w1.startswith("Die Workflow-Datei auf GitHub ist noch die alte") and "HTTP 422" in w1 and "keine neuere Datei" in w2, f"{w1} | {w2}")
         GH.fail = True
+        await pg.evaluate("localStorage.setItem('musikliste-neu-verfuegbar', '1')"); await pg.click("#setbtn") if not await pg.is_visible("#settings") else None
+        await pg.click("#set-close"); await pg.click("#setbtn")
         f1 = await press("#set-reload"); GH.fail = False
+        f1b = not await pg.is_disabled("#set-reload")
         GH.token = "neu"
         f2 = await press("#set-check"); GH.token = "gut"
         await ctx.set_offline(True)
         f3 = await pg.click("#set-reload") or await pg.text_content("#set-status")
+        check("Nach fehlgeschlagenem Holen bleibt der Knopf aktiv (nochmal versuchen)", f1b)
         await ctx.set_offline(False)
         check("Fehlerfälle: Lauf fehlgeschlagen / Schlüssel abgelaufen / offline, Liste bleibt",
               f1.startswith("Der GitHub-Lauf ist fehlgeschlagen") and f2.startswith("Der GitHub-Schlüssel ist ungültig oder abgelaufen")
               and f3.startswith("Keine Internetverbindung") and await pg.text_content("#i-count") == "5.703", f"{f1} | {f2} | {f3}")
         leaked = [x for x in GH.seen_auth if x and x not in ("Bearer gut", "Bearer falsch")]
+        await pg.evaluate("document.querySelector('#acc-github').open = true")
         await pg.click("#gh-remove"); await pg.wait_for_timeout(100)
         rm = [await pg.text_content("#gh-state"), await pg.evaluate("localStorage.getItem('musikliste-github')")]
         check("GitHub: Schlüssel geht nur an die GitHub-API, Verbindung lässt sich entfernen",
@@ -799,7 +823,7 @@ async def main_async(a):
         check("Leistung: Ladezeit bei 70.000 Zeilen < 1,5 s", p1["ladezeit_ms"] < 1500, f"{p1['ladezeit_ms']} ms (gedrosselt {p4['ladezeit_ms']} ms)")
         json.dump(perf, open(os.path.join(W, "perf.json"), "w"), ensure_ascii=False, indent=1)
         errors[:] = [e for e in errors if "ERR_CONTENT_LENGTH_MISMATCH" not in e  # absichtlicher Abbruch-Test
-                     and "status of 401" not in e]                          # absichtlich falscher GitHub-Schlüssel
+                     and "status of 401" not in e and "status of 422" not in e]                          # absichtlich falscher GitHub-Schlüssel
         check("Keine JavaScript-Fehler in der Konsole (außer abgebrochenem Download und falschem Schlüssel, beides absichtlich)", not errors, errors[:5])
         await browser.close()
     httpd.shutdown()

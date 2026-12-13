@@ -597,6 +597,7 @@
     document.querySelectorAll(".appver").forEach((e) => { e.textContent = APP_VERSION; });
     renderRecent();
     syncGh();
+    syncAvail();
   }
   let settingsScroll = 0;
   function openSettings() {
@@ -651,7 +652,7 @@
   function ghApi() { return lsGet("musikliste-github-api") || "https://api.github.com"; }
   function ghPoll() { return +(lsGet("musikliste-github-poll") || 4000); }
   function ghWait() { return +(lsGet("musikliste-github-max") || 12 * 60000); }
-  class GhErr extends Error { constructor(code, url) { super(code); this.code = code; this.url = url || ""; } }
+  class GhErr extends Error { constructor(code, url, info) { super(code); this.code = code; this.url = url || ""; this.info = info || ""; } }
   async function ghFetch(cfg, path, body) {
     let r;
     try {
@@ -664,13 +665,19 @@
     } catch (e) { throw new GhErr(navigator.onLine ? "netz" : "offline"); }
     if (r.status === 401) throw new GhErr("schluessel");
     if (r.status === 403 || r.status === 404) throw new GhErr("rechte");
-    if (!r.ok) throw new GhErr("github");
+    if (!r.ok) {
+      let msg = ""; try { msg = (await r.json()).message || ""; } catch (e) { msg = ""; }
+      if (r.status === 422 && /input/i.test(msg)) throw new GhErr("workflow", "", "HTTP 422: " + msg);
+      throw new GhErr("github", "", "HTTP " + r.status + (msg ? ": " + msg : ""));
+    }
     return r;
   }
   // Startet den Lauf und wartet, bis er fertig ist. Ergebnis: {neu, gleich, ok, url}
   async function ghRun(cfg, inputs, onStatus) {
     const t0 = Date.now(), until = t0 + ghWait();
-    const r = await ghFetch(cfg, "/actions/workflows/" + GH_WF + "/dispatches", { ref: "main", inputs, return_run_details: true });
+    let ref = "main";
+    try { ref = (await (await ghFetch(cfg, "")).json()).default_branch || "main"; } catch (e) { if (e.code === "schluessel") throw e; ref = "main"; }
+    const r = await ghFetch(cfg, "/actions/workflows/" + GH_WF + "/dispatches", { ref, inputs, return_run_details: true });
     let id = null;
     if (r.status === 200) { try { id = (await r.json()).workflow_run_id || null; } catch (e) { id = null; } }
     while (!id) {  // aeltere API ohne Lauf-Nummer: den gerade gestarteten Lauf suchen
@@ -702,8 +709,10 @@
     netz: "GitHub ist gerade nicht erreichbar. Bitte später noch einmal versuchen.",
     offline: "Keine Internetverbindung. Die gespeicherte Liste bleibt aktiv.",
     zeit: "GitHub braucht gerade sehr lange. Bitte in ein paar Minuten noch einmal versuchen.",
+    workflow: "Die Workflow-Datei auf GitHub ist noch die alte. Bitte .github/workflows/update.yml durch update.yml.txt ersetzen.",
     lauf: "Der GitHub-Lauf ist fehlgeschlagen. Dennis findet die Meldung unter GitHub → Actions.",
   };
+  const ghErrText = (e) => (GH_ERR[e.code] || GH_ERR.github) + (e.info ? " (" + e.info + ")" : "");
   const ghStatusText = (was) => (s) => (s === "lauf" ? "GitHub " + was + " … (dauert etwa 1 bis 3 Minuten)" : "Warte auf GitHub …");
   function syncGh() {
     const c = ghCfg();
@@ -731,18 +740,26 @@
     }
     syncGh();
   }
+  const LS_AVAIL = "musikliste-neu-verfuegbar";
+  function setAvail(v) { try { v ? localStorage.setItem(LS_AVAIL, "1") : localStorage.removeItem(LS_AVAIL); } catch (e) { /* egal */ } syncAvail(); }
+  function syncAvail() {
+    const on = lsGet(LS_AVAIL) === "1";
+    $("set-reload").disabled = busy || !on;
+    $("set-reload-hint").textContent = on || busy ? "" : "„Neue Liste holen“ wird aktiv, sobald „Auf neue Liste prüfen“ eine neue Liste findet.";
+  }
   let busy = false;
   async function runBusy(fn) {
     if (busy) return;
     busy = true; $("set-check").disabled = true; $("set-reload").disabled = true;
     try { await fn($("set-status")); } finally {
-      busy = false; $("set-check").disabled = false; $("set-reload").disabled = false; syncSettings();
+      busy = false; $("set-check").disabled = false; syncSettings();
     }
   }
   const standTxt = () => (D && D.stand ? "Stand " + D.stand : "Stand unbekannt");
   async function doCheck(st) {
     st.textContent = "Prüfe …";
     const r = await checkUpdate(true);
+    if (r === "neu" || (r === "aktuell" && !ghCfg())) setAvail(false);
     if (r === "neu") { st.textContent = "Neue Liste geladen · " + standTxt() + " · " + fmt(D.rows.length) + " Songs"; return; }
     if (r === "offline") { st.textContent = GH_ERR.offline; return; }
     const cfg = ghCfg();
@@ -753,9 +770,10 @@
     st.textContent = "Schaue in OneDrive nach …";
     try {
       const g = await ghRun(cfg, { nur_pruefen: "true" }, (s) => { st.textContent = ghStatusText("schaut in OneDrive nach")(s); });
+      setAvail(g.neu);
       st.textContent = g.neu ? "In OneDrive liegt eine neue Liste. Tippe auf „Neue Liste holen“." :
         "Die Liste ist aktuell (" + standTxt() + "). In OneDrive liegt keine neuere Datei.";
-    } catch (e) { st.textContent = GH_ERR[e.code] || GH_ERR.github; }
+    } catch (e) { st.textContent = ghErrText(e); }
   }
   async function reloadPublished() {
     let ver = null;
@@ -775,7 +793,7 @@
       let g;
       try {
         g = await ghRun(cfg, {}, (s) => { st.textContent = ghStatusText("holt die Liste aus OneDrive")(s); });
-      } catch (e) { st.textContent = GH_ERR[e.code] || GH_ERR.github; return; }
+      } catch (e) { st.textContent = ghErrText(e); return; }
       if (g.neu) {  // neue Liste gebaut: warten, bis die Seite sie ausliefert
         st.textContent = "Neue Liste ist gebaut, lade sie aufs Gerät …";
         const until = Date.now() + 5 * 60000;
@@ -793,6 +811,7 @@
     try {
       const d = await reloadPublished();
       if (D && D.version !== before) refreshIfVisible();
+      setAvail(false);
       const same = d.version === before;
       st.textContent = (same ? "Die Liste war schon aktuell und ist neu geladen" : "Neue Liste geladen") +
         " · " + fmt(d.rows.length) + " Songs · Stand " + (d.stand || "");
