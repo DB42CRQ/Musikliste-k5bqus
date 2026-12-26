@@ -271,9 +271,10 @@ def main():
     steps = wf["jobs"]["aktualisieren"]["steps"]
     names = [st.get("name") for st in steps]
     appjs = open(os.path.join(REPO, "site", "app.js"), encoding="utf-8").read()
-    check("Workflow: Eingabe 'nur_pruefen' und die zwei Ergebnis-Schritte, deren Namen die App liest",
+    check("Workflow: Eingabe 'nur_pruefen' und die Ergebnis-Schritte, deren Namen die App liest",
           "nur_pruefen" in on["workflow_dispatch"]["inputs"]
-          and all(n in names and f'"{n}"' in appjs for n in ("Ergebnis: neue Liste in OneDrive", "Ergebnis: keine neue Liste in OneDrive")), names)
+          and all(n in names and f'"{n}"' in appjs for n in ("Ergebnis: neue Liste in OneDrive", "Ergebnis: keine neue Liste in OneDrive",
+                                                               "Ergebnis: Songliste ist neu", "Ergebnis: Konzertliste ist neu", "Ergebnis: Konzertliste nicht lesbar")), names)
     plan = next(st for st in steps if st.get("id") == "plan")["run"]
     def run_plan(changed, check_only, event="workflow_dispatch", live="v1"):
         tmp = os.path.join(W, "gh_plan_out.txt"); open(tmp, "w").close()
@@ -283,6 +284,7 @@ def main():
         open(os.path.join(pd, "site", "version.json"), "w").write('{"version": "v1"}')
         subprocess.run(["bash", "-c", plan], env=env, cwd=pd, check=True, capture_output=True)
         out = dict(l.split("=", 1) for l in open(tmp).read().split())
+        assert out.pop("neu_songs") == out["neu"] and out.pop("neu_konzerte") == "false"
         assert out.pop("kbuild") == "false"   # Konzertliste: siehe test_konzerte.py
         return out
     p1, p2, p3 = run_plan("true", "true"), run_plan("true", "false"), run_plan("false", "false")

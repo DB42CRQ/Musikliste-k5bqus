@@ -32,7 +32,7 @@
 
 - **Schriftgröße:** normal, groß oder sehr groß.
 - **Hell oder dunkel** und die **Farbwelt** der App.
-- **Auf neue Liste prüfen:** schaut nach. Gibt es eine neue, wird **Neue Liste holen** aktiv.
+- **Auf neue Listen prüfen:** schaut nach und sagt, ob die Songliste, die Konzertliste oder beide neu sind. Dann wird **Neue Listen holen** aktiv.
 - **Zuletzt gesucht:** deine letzten Suchen unter dem Suchfeld.
 - **Hilfe:** Knopf **?** neben dem Zahnrad.
 

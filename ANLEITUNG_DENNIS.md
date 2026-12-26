@@ -76,7 +76,7 @@ Wenn das Repository schon läuft (bei dir: `Musikliste-k5bqus`), überspringe B1
 
 ---
 
-## Teil C: Schlüssel für die Knöpfe „Auf neue Liste prüfen“ und „Neue Liste holen“
+## Teil C: Schlüssel für die Knöpfe „Auf neue Listen prüfen“ und „Neue Listen holen“
 
 Ohne Schlüssel sieht die App nur die zuletzt veröffentlichte Liste. Mit Schlüssel startet sie selbst den GitHub-Lauf und schaut direkt in OneDrive.
 
@@ -96,7 +96,7 @@ Der Schlüssel kann nur Läufe dieses Repos starten und ansehen, nichts lesen od
 2. **Teilen** (Viereck mit Pfeil) → **Zum Home-Bildschirm** → **Hinzufügen**.
 3. Die App **über das neue Symbol** öffnen (wichtig: das Symbol hat einen eigenen Speicher, getrennt von Safari).
 4. Zahnrad → **GitHub-Verbindung**: Repository steht schon drin, Schlüssel einfügen → **Speichern und testen** → „Gespeichert. Die Verbindung … funktioniert.“
-5. Zahnrad → **Liste & Aktualisierung → Auf neue Liste prüfen**. Nach etwa 1 Minute: „Die Liste ist aktuell …“.
+5. Zahnrad → **Liste & Aktualisierung → Auf neue Listen prüfen**. Nach etwa 1 Minute: „Beide Listen sind aktuell …“.
 6. Schrift, Hell/Dunkel und Farbwelt nach Geschmack einstellen. **ANLEITUNG_VATER.pdf** ausdrucken und dazulegen.
 
 ---
@@ -104,7 +104,7 @@ Der Schlüssel kann nur Läufe dieses Repos starten und ansehen, nichts lesen od
 ## Teil E: Alltag
 
 - **Neue Liste:** Vater speichert den neuen Export wieder als `Song-Liste.pdf` im Ordner (alte Datei ersetzen; den **Ordner** nie löschen, sonst ist der Link weg).
-- **In der App:** **Auf neue Liste prüfen** (ca. 1 Minute). Liegt eine neue Liste in OneDrive, wird **Neue Liste holen** aktiv. Antippen, nach 1 bis 3 Minuten steht „Neue Liste geladen · … Songs · Stand …“.
+- **In der App:** **Auf neue Listen prüfen** (ca. 1 Minute). Die App sagt, ob die Songliste, die Konzertliste oder beide neu sind, dann wird **Neue Listen holen** aktiv. Antippen, nach 1 bis 3 Minuten steht „Neue Songliste geladen · …“ oder „Neue Konzertliste geladen · …“.
 - **Automatisch:** Alle 6 Stunden schaut GitHub selbst nach. Die App lädt eine neue Liste beim nächsten Öffnen mit Internet.
 - **Neue Konzerte:** `JUKEBOX_Konzerte.csv` im Ordner ersetzen. Der Rest läuft wie bei der Songliste, beide Knöpfe prüfen und holen beide Dateien.
 - **Von Hand:** Actions → Liste aktualisieren → Run workflow.
@@ -230,10 +230,11 @@ erzeugt dieselben Dateien und den Bericht `parse_report.md`.
 | Code / Meldung | Bedeutung | Was tun |
 |---|---|---|
 | `[I60]` | Plan: Ereignis, geändert ja/nein, bauen/veröffentlichen. | Info. |
-| `[I61]` | Nur-prüfen-Lauf (Knopf „Auf neue Liste prüfen“): baut und speichert nichts. | Info. |
-| `[I62]` / `[I63]` | In OneDrive liegt eine neue Liste / keine neue Liste. Die App liest das Ergebnis an den Schrittnamen „Ergebnis: …“ ab (nicht umbenennen). | Info. |
+| `[I61]` | Nur-prüfen-Lauf (Knopf „Auf neue Listen prüfen“): baut und speichert nichts. | Info. |
+| `[I62]` / `[I63]` | In OneDrive liegt etwas Neues (mit Angabe Songliste/Konzertliste) / nichts Neues. Die App liest das Ergebnis an den Schrittnamen „Ergebnis: …“ ab (nicht umbenennen). | Info. |
 | `[I64]` | Welche Datenversion die Seite gerade ausliefert (Schritt „Veröffentlichte Version prüfen“). | Info. |
-| `[W65]` | Die Seite zeigt noch eine ältere Liste als gebaut wurde (ein früheres Veröffentlichen ist fehlgeschlagen). Das Veröffentlichen wird jetzt nachgeholt; „Auf neue Liste prüfen“ meldet dann „neue Liste“. | Nichts tun, ggf. in der App „Neue Liste holen“ tippen. |
+| `[W65]` | Die Seite zeigt noch eine ältere Liste als gebaut wurde (ein früheres Veröffentlichen ist fehlgeschlagen). Das Veröffentlichen wird jetzt nachgeholt; „Auf neue Listen prüfen“ meldet dann „neue Liste“. | Nichts tun, ggf. in der App „Neue Listen holen“ tippen. |
+| `[W66]` | Die Konzertliste ließ sich nicht aus OneDrive lesen. Die App sagt das beim Prüfen dazu. | Schritt „Konzertliste herunterladen“ ansehen (`[W90]` bis `[W92]`). |
 | `[W80]` | Veröffentlichen auf GitHub Pages ist fehlgeschlagen (GitHub-Störung), zweiter Versuch nach 60 s. | Nichts tun. Scheitert auch der 2. Versuch, holt der nächste Lauf es nach (`[W65]`). |
 | App: „Die Workflow-Datei auf GitHub ist noch die alte (HTTP 422 …)“ | `update.yml` kennt „nur prüfen“ nicht oder ist kaputt eingefügt. | `update.yml` neu per Upload in `.github/workflows` (B3). |
 | App: „GitHub-Schlüssel ist ungültig oder abgelaufen“ | HTTP 401. | Neuer Schlüssel (Teil C), in der App eintragen. |

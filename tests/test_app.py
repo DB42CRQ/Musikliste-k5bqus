@@ -128,6 +128,8 @@ class GH:
     token = "gut"
     legacy = False        # alte API: Dispatch antwortet 204 ohne Lauf-Nummer
     fail = False          # Lauf endet mit Fehler
+    welche = "S"          # was neu ist: S Songliste, K Konzertliste, SK beide, "" alte Workflow-Datei ohne diese Angabe
+    konz_fehlt = False    # Konzertliste liess sich nicht lesen
     onedrive_new = False  # in OneDrive liegt eine neue Liste
     branch = "main"
     old_wf = False
@@ -184,7 +186,10 @@ def make_gh_handler():
                     neu = r["neu"]
                     steps = [{"name": "Liste herunterladen", "conclusion": "success"},
                              {"name": "Ergebnis: neue Liste in OneDrive", "conclusion": "success" if neu else "skipped"},
-                             {"name": "Ergebnis: keine neue Liste in OneDrive", "conclusion": "skipped" if neu else "success"}]
+                             {"name": "Ergebnis: keine neue Liste in OneDrive", "conclusion": "skipped" if neu else "success"},
+                             {"name": "Ergebnis: Songliste ist neu", "conclusion": "success" if neu and "S" in GH.welche else "skipped"},
+                             {"name": "Ergebnis: Konzertliste ist neu", "conclusion": "success" if neu and "K" in GH.welche else "skipped"},
+                             {"name": "Ergebnis: Konzertliste nicht lesbar", "conclusion": "success" if GH.konz_fehlt else "skipped"}]
                     return self.reply(200, {"total_count": 1, "jobs": [{"id": 1, "steps": steps}]})
                 r["polls"] += 1
                 if r["polls"] == 1:
@@ -620,11 +625,11 @@ async def main_async(a):
         await pg.click("#set-check"); await pg.wait_for_timeout(200)
         st4 = await pg.text_content("#set-status")
         await ctx.set_offline(False)
-        check("'Auf neue Liste prüfen' ohne GitHub-Verbindung: aktuell / neue Liste / offline",
-              st1 == "Die Liste ist aktuell (Stand 23.10.2025)." and st2 == "Neue Liste geladen · Stand 15.01.2026 · 5.703 Songs" and cnt2 == "5.703" and st4.startswith("Keine Internetverbindung"),
+        check("'Auf neue Listen prüfen' ohne GitHub-Verbindung: aktuell / neue Liste / offline",
+              st1 == "Beide Listen sind aktuell (Songs: Stand 23.10.2025, Konzerte: Stand 23.10.2025)." and st2 == "Neue Songliste geladen · Stand 15.01.2026 · 5.703 Songs" and cnt2 == "5.703" and st4.startswith("Keine Internetverbindung"),
               f"'{st1}' | '{st2}' | '{st4}'")
-        check("'Neue Liste holen' ist ausgegraut, solange die Prüfung nichts Neues gefunden hat",
-              st3[0] and st3[1].startswith("„Neue Liste holen“ wird aktiv"), st3)
+        check("'Neue Listen holen' ist ausgegraut, solange die Prüfung nichts Neues gefunden hat",
+              st3[0] and st3[1].startswith("„Neue Listen holen“ wird aktiv"), st3)
         await pg.click("#set-defaults")
         d_ok = await pg.evaluate("JSON.stringify(window.__ml.SET)")
         check("'Alle Einstellungen zurücksetzen'", json.loads(d_ok) == {"font": "normal", "theme": "auto", "palette": "zeche", "sort": "song", "match": "teil", "accents": True, "density": "ausfuehrlich", "recent": True}, d_ok)
@@ -673,8 +678,8 @@ async def main_async(a):
 
         GH.onedrive_new = False; GH.dispatches.clear()
         c1 = await press("#set-check")
-        check("'Auf neue Liste prüfen' startet einen Nur-prüfen-Lauf: OneDrive unverändert",
-              c1 == "Die Liste ist aktuell (Stand 23.10.2025). In OneDrive liegt keine neuere Datei."
+        check("'Auf neue Listen prüfen' startet einen Nur-prüfen-Lauf: OneDrive unverändert",
+              c1 == "Beide Listen sind aktuell (Songs: Stand 23.10.2025, Konzerte: Stand 23.10.2025). In OneDrive liegt nichts Neueres."
               and GH.dispatches[-1] == {"ref": "main", "inputs": {"nur_pruefen": "true"}, "return_run_details": True}, f"{c1} | {GH.dispatches}")
         dis1 = await pg.is_disabled("#set-reload")
         GH.onedrive_new = True
@@ -683,29 +688,29 @@ async def main_async(a):
         await pg.reload(); await pg.wait_for_function("window.__ready === true")
         await pg.click("#setbtn"); await pg.evaluate("document.querySelector('#set-check').closest('details').open = true")
         en2 = not await pg.is_disabled("#set-reload")
-        check("'Neue Liste holen' wird erst aktiv, wenn eine neue Liste gefunden wurde, auch nach Neustart",
+        check("'Neue Listen holen' wird erst aktiv, wenn eine neue Liste gefunden wurde, auch nach Neustart",
               dis1 and en1 and en2, [dis1, en1, en2])
-        check("'Auf neue Liste prüfen' meldet neue Liste in OneDrive, lädt aber noch nichts",
-              c2 == "In OneDrive liegt eine neue Liste. Tippe auf „Neue Liste holen“." and n2 == "5.700" and State.current == "A", f"{c2} | {n2}")
+        check("'Auf neue Listen prüfen' meldet neue Liste in OneDrive, lädt aber noch nichts",
+              c2 == "In OneDrive liegt eine neue Songliste. Tippe auf „Neue Listen holen“." and n2 == "5.700" and State.current == "A", f"{c2} | {n2}")
         await pg.screenshot(path=os.path.join(a.shots, "17_neue_liste_in_onedrive.png"))
         h1 = await press("#set-reload"); n3 = await pg.text_content("#i-count"); stand3 = await pg.text_content("#stand")
-        check("'Neue Liste holen' startet den Lauf, wartet auf die neue Liste und lädt sie aufs Gerät",
-              h1 == "Neue Liste geladen · 5.703 Songs · Stand 15.01.2026" and n3 == "5.703" and "5.703" in stand3
+        check("'Neue Listen holen' startet den Lauf, wartet auf die neue Liste und lädt sie aufs Gerät",
+              h1 == "Neue Songliste geladen · 5.703 Songs · Stand 15.01.2026" and n3 == "5.703" and "5.703" in stand3
               and GH.dispatches[-1] == {"ref": "main", "inputs": {}, "return_run_details": True}, f"{h1} | {n3} | {GH.dispatches[-1]}")
         await pg.screenshot(path=os.path.join(a.shots, "18_neue_liste_geholt.png"))
         dis2 = await pg.is_disabled("#set-reload")
-        check("Nach dem Holen ist 'Neue Liste holen' wieder ausgegraut", dis2)
+        check("Nach dem Holen ist 'Neue Listen holen' wieder ausgegraut", dis2)
         GH.onedrive_new = False
         GH.legacy = True
         c3 = await press("#set-check"); GH.legacy = False
         check("Ältere GitHub-API ohne Lauf-Nummer: der gestartete Lauf wird trotzdem gefunden",
-              c3 == "Die Liste ist aktuell (Stand 15.01.2026). In OneDrive liegt keine neuere Datei.", c3)
+              c3 == "Beide Listen sind aktuell (Songs: Stand 15.01.2026, Konzerte: Stand 23.10.2025). In OneDrive liegt nichts Neueres.", c3)
         GH.old_wf = True
         w1 = await press("#set-check"); GH.old_wf = False
         GH.branch = "master"
         w2 = await press("#set-check"); GH.branch = "main"
         check("Alte Workflow-Datei wird klar gemeldet, anderer Standard-Branch funktioniert",
-              w1.startswith("Die Workflow-Datei auf GitHub ist noch die alte") and "HTTP 422" in w1 and "keine neuere Datei" in w2, f"{w1} | {w2}")
+              w1.startswith("Die Workflow-Datei auf GitHub ist noch die alte") and "HTTP 422" in w1 and "nichts Neueres" in w2, f"{w1} | {w2}")
         GH.fail = True
         await pg.evaluate("localStorage.setItem('musikliste-neu-verfuegbar', '1')"); await pg.click("#setbtn") if not await pg.is_visible("#settings") else None
         await pg.click("#set-close"); await pg.click("#setbtn")
@@ -788,8 +793,8 @@ async def main_async(a):
         stB = await pg.text_content("#stand")
         vB = await pg.evaluate("JSON.parse(localStorage.getItem('musikliste-meta')).version")
         caches_ = await pg.evaluate("caches.keys()")
-        check("Neue Version B: Banner 'Neue Liste geladen · Stand 15.01.2026', Suche findet die 3 neuen Zeilen",
-              toast == "Neue Liste geladen · Stand 15.01.2026" and nB == 3 and "5.703" in stB and vA != vB,
+        check("Neue Version B: Banner 'Neue Songliste geladen · Stand 15.01.2026', Suche findet die 3 neuen Zeilen",
+              toast == "Neue Songliste geladen · Stand 15.01.2026" and nB == 3 and "5.703" in stB and vA != vB,
               f"Banner '{toast}', Kopf '{stB}', Treffer {nB}, version {vA} → {vB}")
         check("Alte Daten-Caches werden gelöscht", sum(1 for k in caches_ if k.startswith("musikliste-daten-")) == 1, caches_)
         await ctx.set_offline(True)

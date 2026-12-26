@@ -137,13 +137,13 @@ def test_abruf(a, W):
         env = dict(os.environ, CHANGED=changed, KCHANGED=kchanged, KFILE=kfile, FORCE=force, CHECK=check_only, EVENT="schedule", LIVE=live, KLIVE=klive, GITHUB_OUTPUT=pd + "/out")
         subprocess.run(["bash", "-e", "-c", by["plan"]["run"]], env=env, cwd=pd, check=True, capture_output=True)
         o = dict(l.split("=", 1) for l in open(pd + "/out").read().split())
-        return "".join(k for k, n in (("S", "build"), ("K", "kbuild"), ("D", "deploy"), ("N", "neu")) if o[n] == "true")
-    faelle = [("nichts neu", {}, ""), ("nur Konzerte neu", dict(kchanged="true"), "KDN"), ("nur Songs neu", dict(changed="true"), "SDN"),
-              ("beide neu", dict(changed="true", kchanged="true"), "SKDN"), ("nur prüfen, Konzerte neu", dict(kchanged="true", check_only="true"), "N"),
+        return "".join(k for k, n in (("S", "build"), ("K", "kbuild"), ("D", "deploy"), ("N", "neu"), ("s", "neu_songs"), ("k", "neu_konzerte")) if o[n] == "true")
+    faelle = [("nichts neu", {}, ""), ("nur Konzerte neu", dict(kchanged="true"), "KDNk"), ("nur Songs neu", dict(changed="true"), "SDNs"),
+              ("beide neu", dict(changed="true", kchanged="true"), "SKDNsk"), ("nur prüfen, Konzerte neu", dict(kchanged="true", check_only="true"), "Nk"), ("nur prüfen, beide neu", dict(changed="true", kchanged="true", check_only="true"), "Nsk"),
               ("noch nie gebaut", dict(kda=False, klive="fehlt"), "KD"), ("CSV fehlt, noch nie gebaut", dict(kda=False, kfile="", klive="fehlt"), ""),
-              ("neu bauen", dict(force="true"), "SKD"), ("Seite zeigt alte Konzertliste", dict(klive="alt"), "DN"), ("Seite nicht lesbar", dict(klive="", live=""), "")]
+              ("neu bauen", dict(force="true"), "SKD"), ("Seite zeigt alte Konzertliste", dict(klive="alt"), "DNk"), ("Seite zeigt alte Songliste", dict(live="alt"), "DNs"), ("Seite nicht lesbar", dict(klive="", live=""), "")]
     got = [(n, plan(**k), w) for n, k, w in faelle]
-    check("Workflow-Plan: 10 Fälle (S Songs bauen, K Konzerte bauen, D veröffentlichen, N neu)", all(g == w for _, g, w in got), [(n, g) for n, g, _ in got])
+    check("Workflow-Plan: 12 Fälle (S/K bauen, D veröffentlichen, N neu, s/k welche Liste neu ist)", all(g == w for _, g, w in got), [(n, g) for n, g, _ in got])
     letzter = steps[-1]
     check("Workflow: fehlerhafte Konzertliste hält die Songliste nicht auf, Lauf wird erst am Ende rot", by["kbuild"].get("continue-on-error") is True and by["kfetch"].get("continue-on-error") is True
           and letzter["if"] == "steps.kbuild.outcome == 'failure'" and "exit 1" in letzter["run"])
@@ -354,10 +354,28 @@ async def test_ui(a, W, D):
             await pg.evaluate(f"() => {{ localStorage.setItem('musikliste-github-api', 'http://127.0.0.1:{ghp}'); localStorage.setItem('musikliste-github-poll', '40'); localStorage.setItem('musikliste-github', JSON.stringify({{repo: 'db/musikliste', token: 'gut'}})); }}")
             await pg.click("#setbtn"); await pg.evaluate("document.querySelector('#set-check').closest('details').open = true")
             fertig = "!document.querySelector('#set-status').textContent.endsWith('…') && !document.querySelector('#set-check').disabled"
+            async def pruefen(welche, neu=True, fehlt=False):
+                T.GH.welche, T.GH.onedrive_new, T.GH.konz_fehlt = welche, neu, fehlt
+                await pg.click("#set-check"); await pg.wait_for_function(fertig)
+                return [await pg.text_content("#set-status"), await pg.text_content("#set-reload-hint"), await pg.is_enabled("#set-reload")]
+            tipp = " Tippe auf „Neue Listen holen“."; stand = await pg.evaluate("[document.querySelector('#i-stand').textContent, document.querySelector('#i-kstand').textContent]")
+            m = {w: await pruefen(w) for w in ("SK", "S", "", "K")}
+            await pg.wait_for_timeout(50); await pg.locator("#set-status").scroll_into_view_if_needed(); await shot(pg, "k09_konzertliste_neu")
+            beide = "eine neue Songliste und eine neue Konzertliste"
+            check("Prüfen sagt, welche Liste neu ist: beide, Songliste, Konzertliste (alte Workflow-Datei: „eine neue Liste“)",
+                  m["SK"] == [f"In OneDrive liegen {beide}.{tipp}", f"Bereit zum Holen: {beide}.", True]
+                  and m["S"] == [f"In OneDrive liegt eine neue Songliste.{tipp}", "Bereit zum Holen: eine neue Songliste.", True]
+                  and m["K"] == [f"In OneDrive liegt eine neue Konzertliste.{tipp}", "Bereit zum Holen: eine neue Konzertliste.", True]
+                  and m[""][0] == f"In OneDrive liegt eine neue Liste.{tipp}", m)
+            n1, n2 = await pruefen("", neu=False), await pruefen("", neu=False, fehlt=True)
+            check("Prüfen: nichts neu nennt beide Stände; nicht lesbare Konzertliste wird gesagt",
+                  n1[0] == f"Beide Listen sind aktuell (Songs: Stand {stand[0]}, Konzerte: Stand {stand[1]}). In OneDrive liegt nichts Neueres." and not n1[2]
+                  and n2[0] == f"Die Songliste ist aktuell (Stand {stand[0]}). Die Konzertliste ließ sich in OneDrive nicht lesen.", [n1, n2])
+            T.GH.welche, T.GH.onedrive_new, T.GH.konz_fehlt = "K", True, False
             await pg.click("#set-check"); await pg.wait_for_function(fertig); s1 = await pg.text_content("#set-status")
             asyncio.get_running_loop().call_later(1.0, stelle, "b")   # Seite liefert die neue Liste erst kurz nach dem Lauf aus
             await pg.click("#set-reload"); await pg.wait_for_function(fertig, timeout=20000); s2 = await pg.text_content("#set-status")
-            check("„Neue Liste holen“: wartet auch dann richtig, wenn nur die Konzertliste neu ist", s1.startswith("In OneDrive liegt eine neue Liste") and s2 == f"Neue Konzertliste geladen · Stand 15.01.2027 · {len(rows) + 1} Konzerte", f"{s1} | {s2}")
+            check("„Neue Listen holen“: wartet auch dann richtig, wenn nur die Konzertliste neu ist", s1.startswith("In OneDrive liegt eine neue Konzertliste") and s2 == f"Neue Konzertliste geladen · Stand 15.01.2027 · {len(rows) + 1} Konzerte", f"{s1} | {s2}")
             T.GH.onedrive_new = False; ghd.shutdown(); await c.close()
 
             n_err = len(errors); stelle(None); c = await ctx_(); pg = await page(c)

@@ -662,11 +662,14 @@
     requestAnimationFrame(() => window.scrollTo({ top: helpScroll, behavior: "auto" }));
   }
   // ------------------------------------------------------------------ GitHub-Verbindung
-  // "Auf neue Liste prüfen" und "Neue Liste holen" starten den GitHub-Lauf ueber die API.
+  // "Auf neue Listen prüfen" und "Neue Listen holen" starten den GitHub-Lauf ueber die API.
   // Der Schluessel (fein begrenztes Token, nur Actions dieses Repos) liegt nur im localStorage dieses Geraets.
   const LS_GH = "musikliste-github";
   const GH_WF = "update.yml";
   const STEP_NEU = "Ergebnis: neue Liste in OneDrive";
+  const STEP_SONGS = "Ergebnis: Songliste ist neu";
+  const STEP_KONZERTE = "Ergebnis: Konzertliste ist neu";
+  const STEP_KFEHLT = "Ergebnis: Konzertliste nicht lesbar";
   const STEP_GLEICH = "Ergebnis: keine neue Liste in OneDrive";
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -729,7 +732,8 @@
     const jobs = await (await ghFetch(cfg, "/actions/runs/" + id + "/jobs")).json();
     const steps = [].concat(...(jobs.jobs || []).map((j) => j.steps || []));
     const done = (n) => steps.some((x) => x.name === n && x.conclusion === "success");
-    const res = { ok: run.conclusion === "success", neu: done(STEP_NEU), gleich: done(STEP_GLEICH), url: run.html_url || "" };
+    const res = { ok: run.conclusion === "success", neu: done(STEP_NEU), gleich: done(STEP_GLEICH),
+      welche: (done(STEP_SONGS) ? "S" : "") + (done(STEP_KONZERTE) ? "K" : ""), kFehlt: done(STEP_KFEHLT), url: run.html_url || "" };
     if (!res.ok) throw new GhErr("lauf", res.url);
     return res;
   }
@@ -772,11 +776,16 @@
     syncGh();
   }
   const LS_AVAIL = "musikliste-neu-verfuegbar";
-  function setAvail(v) { try { v ? localStorage.setItem(LS_AVAIL, "1") : localStorage.removeItem(LS_AVAIL); } catch (e) { /* egal */ } syncAvail(); }
+  // Wert: "S" Songliste, "K" Konzertliste, "SK" beide, "1" unbekannt welche (alte Workflow-Datei)
+  function availTxt(v) {
+    return { S: "eine neue Songliste", K: "eine neue Konzertliste", SK: "eine neue Songliste und eine neue Konzertliste" }[v] || "eine neue Liste";
+  }
+  function setAvail(v) { try { v ? localStorage.setItem(LS_AVAIL, v) : localStorage.removeItem(LS_AVAIL); } catch (e) { /* egal */ } syncAvail(); }
   function syncAvail() {
-    const on = lsGet(LS_AVAIL) === "1";
+    const v = lsGet(LS_AVAIL), on = !!v;
     $("set-reload").disabled = busy || !on;
-    $("set-reload-hint").textContent = on || busy ? "" : "„Neue Liste holen“ wird aktiv, sobald „Auf neue Liste prüfen“ eine neue Liste findet.";
+    $("set-reload-hint").textContent = busy ? "" : on ? "Bereit zum Holen: " + availTxt(v) + "." :
+      "„Neue Listen holen“ wird aktiv, sobald „Auf neue Listen prüfen“ etwas Neues findet.";
   }
   let busy = false;
   async function runBusy(fn) {
@@ -787,27 +796,30 @@
     }
   }
   const standTxt = () => (D && D.stand ? "Stand " + D.stand : "Stand unbekannt");
+  const aktuellTxt = () => (K.data ? "Beide Listen sind aktuell (Songs: " + standTxt() + ", Konzerte: Stand " + (K.data.stand || "unbekannt") + ")." :
+    "Die Songliste ist aktuell (" + standTxt() + ").");
   async function doCheck(st) {
     st.textContent = "Prüfe …";
     const [r, k] = await Promise.all([checkUpdate(), K.checkUpdate()]);
     if (r === "neu" || k === "neu" || (r === "aktuell" && !ghCfg())) setAvail(false);
     if (r === "neu" || k === "neu") {
-      st.textContent = [r === "neu" ? "Neue Liste geladen · " + standTxt() + " · " + fmt(D.rows.length) + " Songs" : "",
+      st.textContent = [r === "neu" ? "Neue Songliste geladen · " + standTxt() + " · " + fmt(D.rows.length) + " Songs" : "",
         k === "neu" ? "Neue Konzertliste geladen · " + K.standTxt() : ""].filter(Boolean).join(". ");
       return;
     }
     if (r === "offline") { st.textContent = GH_ERR.offline; return; }
     const cfg = ghCfg();
     if (!cfg) {
-      st.textContent = r === "aktuell" ? "Die Liste ist aktuell (" + standTxt() + ")." : "Prüfen hat nicht geklappt. Die gespeicherte Liste bleibt aktiv.";
+      st.textContent = r === "aktuell" ? aktuellTxt() : "Prüfen hat nicht geklappt. Die gespeicherte Liste bleibt aktiv.";
       return;
     }
     st.textContent = "Schaue in OneDrive nach …";
     try {
       const g = await ghRun(cfg, { nur_pruefen: "true" }, (s) => { st.textContent = ghStatusText("schaut in OneDrive nach")(s); });
-      setAvail(g.neu);
-      st.textContent = g.neu ? "In OneDrive liegt eine neue Liste. Tippe auf „Neue Liste holen“." :
-        "Die Liste ist aktuell (" + standTxt() + "). In OneDrive liegt keine neuere Datei.";
+      setAvail(g.neu ? g.welche || "1" : "");
+      st.textContent = (g.neu ? "In OneDrive " + (g.welche === "SK" ? "liegen " : "liegt ") + availTxt(g.welche) + ". Tippe auf „Neue Listen holen“." :
+        g.kFehlt ? "Die Songliste ist aktuell (" + standTxt() + ")." : aktuellTxt() + " In OneDrive liegt nichts Neueres.") +
+        (g.kFehlt ? " Die Konzertliste ließ sich in OneDrive nicht lesen." : "");
     } catch (e) { st.textContent = ghErrText(e); }
   }
   async function publishedVersion(file) {
@@ -832,19 +844,19 @@
     const kBefore = K.data ? K.data.version : null;
     if (cfg) {
       const pub = await publishedVersion("version.json"), kPub = await publishedVersion("konzerte-version.json");
-      st.textContent = "Hole die Liste aus OneDrive …";
+      st.textContent = "Hole die Listen aus OneDrive …";
       let g;
       try {
-        g = await ghRun(cfg, {}, (s) => { st.textContent = ghStatusText("holt die Liste aus OneDrive")(s); });
+        g = await ghRun(cfg, {}, (s) => { st.textContent = ghStatusText("holt die Listen aus OneDrive")(s); });
       } catch (e) { st.textContent = ghErrText(e); return; }
       if (g.neu) {  // neue Liste gebaut: warten, bis die Seite sie ausliefert
-        st.textContent = "Neue Liste ist gebaut, lade sie aufs Gerät …";
+        st.textContent = "Neue Daten sind gebaut, lade sie aufs Gerät …";
         const until = Date.now() + 5 * 60000;
         for (;;) {
           const v = await publishedVersion("version.json"), k = await publishedVersion("konzerte-version.json");
           if ((v && v !== pub) || (k && k !== kPub)) break;
           if ((v && v !== before) || (k && kBefore && k !== kBefore)) break;  // war schon veroeffentlicht, aber noch nicht auf dem Geraet
-          if (Date.now() > until) { st.textContent = "Die neue Liste ist gebaut, aber noch nicht abrufbar. Bitte in ein paar Minuten auf „Auf neue Liste prüfen“ tippen."; return; }
+          if (Date.now() > until) { st.textContent = "Die neuen Daten sind gebaut, aber noch nicht abrufbar. Bitte in ein paar Minuten auf „Auf neue Listen prüfen“ tippen."; return; }
           await sleep(ghPoll());
         }
       }
@@ -863,7 +875,7 @@
       if (D && D.version !== before) refreshIfVisible();
       setAvail(false);
       const same = d.version === before;
-      st.textContent = (same ? "Die Liste war schon aktuell und ist neu geladen" : "Neue Liste geladen") +
+      st.textContent = (same ? "Die Songliste war schon aktuell und ist neu geladen" : "Neue Songliste geladen") +
         " · " + fmt(d.rows.length) + " Songs · Stand " + (d.stand || "") + (k === "neu" ? ". Neue Konzertliste geladen · " + K.standTxt() : "");
     } catch (e) {
       st.textContent = "Neu laden hat nicht geklappt. Die gespeicherte Liste bleibt aktiv.";
@@ -1046,7 +1058,7 @@
       const first = !D;
       activate(d);
       if ($("settings").hidden) refresh(true);
-      if (!first) toast("Neue Liste geladen · Stand " + (d.stand || ""));
+      if (!first) toast("Neue Songliste geladen · Stand " + (d.stand || ""));
       return "neu";
     } catch (e) {
       // Offline oder Fehler: still mit den gespeicherten Daten weiterarbeiten
