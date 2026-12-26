@@ -219,6 +219,13 @@ async def test_ui(a, W, D):
             c = await ctx_(); pg = await page(c)
             sichtbar = [await pg.is_visible(s) for s in ("#k-artist", "#k-list", "#q", "#list", ".seg-view")]
             check("Umschalter Songs | Konzerte: zeigt nur den gewählten Bereich", sichtbar == [True, True, False, False, False], sichtbar)
+            pos = "(id) => { const r = document.getElementById(id).getBoundingClientRect(); return Math.round(r.%s); }"
+            ks = [await pg.evaluate("Math.round(document.querySelector('#k-stand').parentElement.getBoundingClientRect().top)"), await pg.evaluate("getComputedStyle(document.querySelector('#k-stand')).fontSize")]
+            await pg.click('.seg-area [data-area="songs"]')
+            so = [await pg.evaluate(pos % "top", "stand"), await pg.evaluate("getComputedStyle(document.querySelector('#stand')).fontSize")]
+            unter = await pg.evaluate("document.querySelector('.seg-view').getBoundingClientRect().top >= document.querySelector('#stand').getBoundingClientRect().bottom")
+            await pg.click('.seg-area [data-area="konzerte"]')
+            check("„Liste vom …“ steht bei Songs und Konzerten an derselben Stelle, über „Alle Songs | Interpreten“", ks == so and unter, [ks, so])
             check("Kopf: Stand und Anzahl der Konzertliste", (await pg.text_content("#k-stand")) == f"Liste vom 26.12.2026 · {len(rows)} Konzerte", await pg.text_content("#k-stand"))
             g = await treffer(pg); dat = {r["nr"]: r["datum"] for r in rows}
             check("Standard: alle Konzerte, neueste zuerst", len(g) == len(rows) and [dat[x] for x in g] == sorted(dat.values(), reverse=True))

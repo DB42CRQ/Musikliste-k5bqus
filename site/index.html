@@ -39,10 +39,6 @@
       <button type="button" data-area="songs" aria-pressed="true">Songs</button>
       <button type="button" data-area="konzerte" aria-pressed="false">Konzerte</button>
     </div>
-    <div class="seg seg-view only-songs" role="tablist" aria-label="Ansicht">
-      <button type="button" data-view="songs" aria-pressed="true">Alle Songs</button>
-      <button type="button" data-view="artists" aria-pressed="false">Interpreten</button>
-    </div>
     <button type="button" id="helpbtn" class="iconbtn" aria-label="Hilfe" title="Hilfe">
       <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M11 18h2v-2h-2zm1-16a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm0-14a4 4 0 0 0-4 4h2a2 2 0 1 1 4 0c0 2-3 1.8-3 5h2c0-2.3 3-2.5 3-5a4 4 0 0 0-4-4z"/></svg>
     </button>
@@ -51,6 +47,10 @@
     </button>
   </div>
   <div id="stand" class="stand only-songs" aria-live="polite">Liste wird geladen …</div>
+  <div class="seg seg-view only-songs" role="tablist" aria-label="Ansicht">
+    <button type="button" data-view="songs" aria-pressed="true">Alle Songs</button>
+    <button type="button" data-view="artists" aria-pressed="false">Interpreten</button>
+  </div>
   <div class="searchwrap only-songs">
     <input id="q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off"
            autocorrect="off" autocapitalize="off" spellcheck="false"

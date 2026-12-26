@@ -123,8 +123,6 @@ h1 { font-size: calc(21 * var(--fs)); margin: 0; font-weight: 700; }
   text-overflow: ellipsis;
 }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
-.seg-view { margin-top: 0; flex: 0 1 auto; }
-.seg-view button { flex: 0 0 auto; padding: 4px 10px; font-size: calc(16 * var(--fs)); overflow: visible; }
 
 .tools { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .btn {
@@ -240,10 +238,6 @@ mark { background: var(--mark); color: var(--mark-text); border-radius: 3px; pad
   border: 1px solid var(--line); background: var(--panel); color: var(--accent);
   display: inline-flex; align-items: center; justify-content: center; padding: 0;
 }
-@media (max-width: 420px) {
-  .bar .seg-view { order: 5; flex: 1 1 100%; }
-  .bar .seg-view button { flex: 1 1 0; }
-}
 
 /* ---------- Zuletzt gesucht */
 .recent { display: flex; gap: 6px; overflow-x: auto; padding-top: 8px; align-items: center; }
@@ -351,8 +345,6 @@ body:not([data-area="konzerte"]) .only-konzerte, body[data-area="konzerte"] .onl
   .bar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .seg-area { flex: 1 1 120px; min-width: 0; }
   .seg-area button { padding: 4px 6px; }
-  .bar .seg-view { order: 5; flex: 1 1 100%; }
-  .bar .seg-view button { flex: 1 1 0; }
 }
 @media (max-width: 360px) { .bar .logo { display: none; } }
 
@@ -411,3 +403,4 @@ body:not([data-area="konzerte"]) .only-konzerte, body[data-area="konzerte"] .onl
 .kbuttons .btn { flex: 1 1 0; min-height: 52px; }
 .khelp-more { width: 100%; margin-top: 16px; color: var(--accent); border-color: var(--accent); }
 #k-dir button { white-space: normal; line-height: 1.15; overflow: visible; }
+.seg-view { margin: 0 0 8px; max-width: 520px; }
