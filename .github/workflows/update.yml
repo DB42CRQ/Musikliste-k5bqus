@@ -56,6 +56,17 @@ jobs:
           LISTE_DATEI: ${{ vars.LISTE_DATEI }}
         run: python tools/fetch_pdf.py --out downloads --state state.json
 
+      # Konzertliste aus demselben Ordner. Fehlt sie, gibt es nur eine Warnung, die Songliste läuft weiter.
+      # Das zweite Secret ONEDRIVE_KONZERTE_URL ist nur nötig, wenn die CSV in einem anderen Ordner liegt.
+      - name: Konzertliste herunterladen
+        id: kfetch
+        continue-on-error: true
+        env:
+          ONEDRIVE_PDF_URL: ${{ secrets.ONEDRIVE_PDF_URL }}
+          ONEDRIVE_KONZERTE_URL: ${{ secrets.ONEDRIVE_KONZERTE_URL }}
+          KONZERTE_DATEI: ${{ vars.KONZERTE_DATEI }}
+        run: python tools/fetch_konzerte.py --out downloads --state state_konzerte.json
+
       # Welche Datenversion liefert die Seite gerade aus? Ist ein Veröffentlichen früher
       # fehlgeschlagen, steht in state.json schon die neue Liste, die Seite hat aber noch die alte.
       # Dann wird das Veröffentlichen nachgeholt (sonst bliebe die alte Liste für immer stehen).
@@ -70,17 +81,18 @@ jobs:
             owner=${REPO%%/*}; name=${REPO#*/}
             url="https://${owner,,}.github.io/${name}/"
           fi
-          url="${url%/}/version.json?t=$(date +%s)"
-          code=$(curl -s -L -o live_version.json -w '%{http_code}' --max-time 30 "$url" || echo 000)
-          live=""
-          if [ "$code" = "200" ]; then
-            live=$(python3 -c 'import json,sys; print(json.load(open("live_version.json")).get("version",""))' 2>/dev/null || true)
-          elif [ "$code" = "404" ]; then
-            live="fehlt"
-          fi
-          rm -f live_version.json
-          echo "version=$live" >> "$GITHUB_OUTPUT"
-          echo "[plan] [I64] Seite liefert Datenversion '${live:-unbekannt}' aus (HTTP $code)."
+          for datei in version konzerte-version; do
+            code=$(curl -s -L -o live_version.json -w '%{http_code}' --max-time 30 "${url%/}/$datei.json?t=$(date +%s)" || echo 000)
+            live=""
+            if [ "$code" = "200" ]; then
+              live=$(python3 -c 'import json,sys; print(json.load(open("live_version.json")).get("version",""))' 2>/dev/null || true)
+            elif [ "$code" = "404" ]; then
+              live="fehlt"
+            fi
+            rm -f live_version.json
+            echo "$datei=$live" >> "$GITHUB_OUTPUT"
+            echo "[plan] [I64] Seite liefert $datei '${live:-unbekannt}' aus (HTTP $code)."
+          done
 
       - name: Entscheiden, ob gebaut und veröffentlicht wird
         id: plan
@@ -90,30 +102,39 @@ jobs:
           CHECK: ${{ github.event.inputs.nur_pruefen }}
           EVENT: ${{ github.event_name }}
           LIVE: ${{ steps.live.outputs.version }}
+          KCHANGED: ${{ steps.kfetch.outputs.changed }}
+          KFILE: ${{ steps.kfetch.outputs.file }}
+          KLIVE: ${{ steps.live.outputs.konzerte-version }}
         run: |
-          build=false; deploy=false; nachholen=false
+          build=false; kbuild=false; deploy=false; nachholen=false
           if [ "$CHANGED" = "true" ] || [ "$FORCE" = "true" ] || [ ! -f site/data.json ]; then build=true; deploy=true; fi
+          if [ -n "$KFILE" ]; then
+            if [ "$KCHANGED" = "true" ] || [ "$FORCE" = "true" ] || [ ! -f site/konzerte.json ]; then kbuild=true; deploy=true; fi
+          fi
           if [ "$EVENT" = "push" ]; then deploy=true; fi
-          repo_ver=""
-          if [ -f site/version.json ]; then
-            repo_ver=$(python3 -c 'import json; print(json.load(open("site/version.json")).get("version",""))' 2>/dev/null || true)
-          fi
-          if [ -n "$LIVE" ] && [ -n "$repo_ver" ] && [ "$LIVE" != "$repo_ver" ]; then
-            nachholen=true; deploy=true
-            echo "[plan] [W65] Die Seite zeigt noch Datenversion $LIVE, gebaut ist aber $repo_ver (früheres Veröffentlichen fehlgeschlagen). Wird nachgeholt."
-          fi
+          nachsehen() {   # $1 = Versionsdatei im Repo, $2 = Version auf der Seite
+            [ -f "site/$1" ] || return 0
+            repo_ver=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "site/$1" 2>/dev/null || true)
+            if [ -n "$2" ] && [ -n "$repo_ver" ] && [ "$2" != "$repo_ver" ]; then
+              nachholen=true; deploy=true
+              echo "[plan] [W65] Die Seite zeigt bei $1 noch die Datenversion $2, gebaut ist aber $repo_ver (früheres Veröffentlichen fehlgeschlagen). Wird nachgeholt."
+            fi
+          }
+          nachsehen version.json "$LIVE"
+          nachsehen konzerte-version.json "$KLIVE"
           neu=false
-          if [ "$CHANGED" = "true" ] || [ "$nachholen" = "true" ]; then neu=true; fi
+          if [ "$CHANGED" = "true" ] || [ "$KCHANGED" = "true" ] || [ "$nachholen" = "true" ]; then neu=true; fi
           if [ "$CHECK" = "true" ]; then
-            build=false; deploy=false
+            build=false; kbuild=false; deploy=false
             echo "[plan] [I61] Nur prüfen (Knopf in der App): Es wird nichts gebaut oder veröffentlicht."
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "kbuild=$kbuild" >> "$GITHUB_OUTPUT"
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
           echo "neu=$neu" >> "$GITHUB_OUTPUT"
-          echo "[plan] [I60] Ereignis=$EVENT, geändert=$CHANGED, nachholen=$nachholen, neu_bauen=${FORCE:-false} → bauen=$build, veröffentlichen=$deploy"
+          echo "[plan] [I60] Ereignis=$EVENT, geändert=$CHANGED, Konzerte geändert=$KCHANGED, nachholen=$nachholen, neu_bauen=${FORCE:-false} → bauen=$build, Konzerte bauen=$kbuild, veröffentlichen=$deploy"
           if [ "$build" = "false" ] && [ "$deploy" = "false" ]; then
-            echo "[plan] [I42] Liste unverändert. Es wird nichts veröffentlicht. Alles in Ordnung."
+            echo "[plan] [I42] Listen unverändert. Es wird nichts veröffentlicht. Alles in Ordnung."
           fi
 
       # Die App liest diese beiden Schrittnamen über die GitHub-API. Namen nicht ändern.
@@ -123,7 +144,7 @@ jobs:
 
       - name: "Ergebnis: keine neue Liste in OneDrive"
         if: steps.plan.outputs.neu != 'true'
-        run: echo "[plan] [I63] Die Liste in OneDrive ist unverändert."
+        run: echo "[plan] [I63] Die Listen in OneDrive sind unverändert."
 
       - name: Liste parsen und Qualitätstor prüfen
         if: steps.plan.outputs.build == 'true'
@@ -144,22 +165,43 @@ jobs:
           path: parse_report.md
           retention-days: 30
 
+      # Ein Fehler hier hält die Songliste nicht auf; der Lauf wird erst ganz am Ende rot.
+      - name: Konzertliste bauen und prüfen
+        id: kbuild
+        if: steps.plan.outputs.kbuild == 'true'
+        continue-on-error: true
+        env:
+          FILE: ${{ steps.kfetch.outputs.file }}
+          STAND: ${{ steps.kfetch.outputs.stand }}
+        run: |
+          args=(--csv "$FILE" --out site/)
+          if [ -n "$STAND" ]; then args+=(--stand "$STAND"); fi
+          python tools/build_konzerte.py "${args[@]}"
+
       - name: state.json, Daten und Heartbeat speichern
-        if: steps.plan.outputs.build == 'true' || (github.event_name != 'push' && github.event.inputs.nur_pruefen != 'true')
+        if: steps.plan.outputs.build == 'true' || steps.kbuild.outcome == 'success' || (github.event_name != 'push' && github.event.inputs.nur_pruefen != 'true')
         env:
           BUILD: ${{ steps.plan.outputs.build }}
           SHA: ${{ steps.fetch.outputs.sha256 }}
           SOURCE: ${{ steps.fetch.outputs.source }}
+          KBUILD: ${{ steps.kbuild.outcome }}
+          KSHA: ${{ steps.kfetch.outputs.sha256 }}
+          KSOURCE: ${{ steps.kfetch.outputs.source }}
         run: |
           python - <<'PY'
           import json, os, datetime as dt
-          if os.environ["BUILD"] == "true":
-              v = json.load(open("site/version.json", encoding="utf-8"))
-              st = {"sha256": os.environ["SHA"], "version": v["version"], "stand": v.get("stand"),
-                    "zeilen": v.get("zeilen"), "quelle": os.environ.get("SOURCE", ""),
+          def merken(datei, versionsdatei, sha, quelle):
+              v = json.load(open(versionsdatei, encoding="utf-8"))
+              st = {"sha256": sha, "version": v["version"], "stand": v.get("stand"),
+                    "zeilen": v.get("zeilen"), "quelle": quelle,
                     "aktualisiert": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-              json.dump(st, open("state.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-              print(f"[state] [I70] state.json: version {st['version']}, {st['zeilen']} Zeilen, Stand {st['stand']}")
+              with open(datei, "w", encoding="utf-8") as f:
+                  json.dump(st, f, ensure_ascii=False, indent=2)
+              print(f"[state] [I70] {datei}: version {st['version']}, {st['zeilen']} Zeilen, Stand {st['stand']}")
+          if os.environ["BUILD"] == "true":
+              merken("state.json", "site/version.json", os.environ["SHA"], os.environ.get("SOURCE", ""))
+          if os.environ["KBUILD"] == "success":
+              merken("state_konzerte.json", "site/konzerte-version.json", os.environ["KSHA"], os.environ.get("KSOURCE", ""))
           # Heartbeat: höchstens alle 30 Tage, damit GitHub den Zeitplan nicht abschaltet
           today = dt.date.today()
           last = None
@@ -176,6 +218,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add state.json heartbeat.txt
           if [ "$BUILD" = "true" ]; then git add site/data.json site/version.json; fi
+          if [ "$KBUILD" = "success" ]; then git add state_konzerte.json site/konzerte.json site/konzerte-version.json; fi
           if git diff --cached --quiet; then
             echo "[state] [I72] Nichts zu speichern."
           else
@@ -218,3 +261,9 @@ jobs:
         id: deploy2
         if: steps.plan.outputs.deploy == 'true' && steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
+
+      - name: Konzertliste fehlerhaft melden
+        if: steps.kbuild.outcome == 'failure'
+        run: |
+          echo "::error title=Konzertliste::[E95] Die Konzertliste hat die Prüfung nicht bestanden, die alte bleibt online. Die Songliste ist nicht betroffen."
+          exit 1
