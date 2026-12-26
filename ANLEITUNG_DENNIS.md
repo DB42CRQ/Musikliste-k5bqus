@@ -20,6 +20,10 @@ Am Ende hat dein Vater die App auf dem iPhone, und eine neue Liste kommt mit zwe
    (Groß-/Kleinschreibung egal). Alle anderen Dateien im Ordner (CD-Liste, Konzertliste usw.) werden ignoriert.
    Anderer Name gewünscht: im Repo unter **Settings → Secrets and variables → Actions → Variables** eine Variable `LISTE_DATEI` anlegen (z. B. `Meine Liste.pdf`).
 
+4. **Konzerte:** Die Datei `JUKEBOX_Konzerte.csv` muss im **selben Ordner** liegen, genau mit diesem Namen (Groß-/Kleinschreibung egal).
+   Mehr ist nicht nötig: Derselbe Ordner-Link und dasselbe Secret gelten für beide Dateien.
+   Anderer Name: Variable `KONZERTE_DATEI` anlegen (gleiche Stelle wie `LISTE_DATEI`).
+
 ### A2. Ordner teilen und Link kopieren
 1. Zurück zu **Eigene Dateien**, beim Ordner `Musikliste` auf **Teilen** (bzw. Rechtsklick → Teilen).
 2. Linkeinstellungen: **Jeder mit dem Link**, **Kann anzeigen** (nicht bearbeiten). Kein Ablaufdatum, kein Kennwort.
@@ -57,6 +61,8 @@ Wenn das Repository schon läuft (bei dir: `Musikliste-k5bqus`), überspringe B1
 2. Neu: **New repository secret**, Name genau `ONEDRIVE_PDF_URL`, Wert = Link aus A2. **Add secret**.
    Austauschen: beim vorhandenen Secret auf den Stift (**Update**), neuen Link einfügen, speichern.
 3. Nur den Link einfügen, ohne Leerzeichen oder Zeilenumbruch.
+4. **Nur falls die Konzert-CSV einmal in einem anderen Ordner liegt:** diesen Ordner genauso freigeben (A2) und seinen Link als
+   zweites Secret `ONEDRIVE_KONZERTE_URL` anlegen. Zurzeit **nicht nötig**, die CSV liegt im selben Ordner wie die Songliste.
 
 ### B5. Ersten Lauf starten
 1. **Actions → Liste aktualisieren → Run workflow → Run workflow**.
@@ -100,6 +106,7 @@ Der Schlüssel kann nur Läufe dieses Repos starten und ansehen, nichts lesen od
 - **Neue Liste:** Vater speichert den neuen Export wieder als `Song-Liste.pdf` im Ordner (alte Datei ersetzen; den **Ordner** nie löschen, sonst ist der Link weg).
 - **In der App:** **Auf neue Liste prüfen** (ca. 1 Minute). Liegt eine neue Liste in OneDrive, wird **Neue Liste holen** aktiv. Antippen, nach 1 bis 3 Minuten steht „Neue Liste geladen · … Songs · Stand …“.
 - **Automatisch:** Alle 6 Stunden schaut GitHub selbst nach. Die App lädt eine neue Liste beim nächsten Öffnen mit Internet.
+- **Neue Konzerte:** `JUKEBOX_Konzerte.csv` im Ordner ersetzen. Der Rest läuft wie bei der Songliste, beide Knöpfe prüfen und holen beide Dateien.
 - **Von Hand:** Actions → Liste aktualisieren → Run workflow.
 - Schlägt ein Lauf fehl, bleibt die alte Liste online und du bekommst eine E-Mail von GitHub.
 - **Schlüssel läuft ab:** App meldet „GitHub-Schlüssel ungültig oder abgelaufen“ → neuen Schlüssel (Teil C) erzeugen und in der App eintragen.
@@ -166,7 +173,7 @@ Bei einem Fehler bleibt die alte Liste online. Darüber steht, welche Prüfung f
 | Meldung | Bedeutung | Was tun |
 |---|---|---|
 | `FEHLER (a) ≥ 99,9 % mit Songtitel und Interpret` | Viele Zeilen ohne Songtitel/Interpret: Layout geändert oder Seiten ohne Spalten. | parse_report ansehen (Abschnitt „Auffällige Zeilen“). Export-Einstellungen beim Vater prüfen. |
-| `FEHLER (b) Jahr leer oder 1900–2026` | Ungültige Jahreszahlen (z. B. Text in der Jahr-Spalte). | parse_report zeigt Beispiele. |
+| `FEHLER (b) Jahr leer oder 1900–…` (bis nächstes Jahr) | Ungültige Jahreszahlen (z. B. Text in der Jahr-Spalte). | parse_report zeigt Beispiele. |
 | `FEHLER (c) 25–50 Zeilen pro Seite` | Seiten mit ungewöhnlich vielen/wenigen Zeilen. | Schriftgröße/Layout des Exports geändert? |
 | `FEHLER (c2) Jede Seite hat den Kopf` | Auf manchen Seiten fehlt die Kopfzeile „Songtitel Interpret Titel Jahr“. | Export-Layout prüfen. |
 | `FEHLER (c3) Seitenfuß` | Seitenfuß „Seite N von M“ fehlt oder passt nicht zur Seitenzahl. Oft: Datei abgeschnitten. | Erneut exportieren. |
@@ -176,11 +183,25 @@ Bei einem Fehler bleibt die alte Liste online. Darüber steht, welche Prüfung f
 | `FEHLER: PDF nicht lesbar` | Kaputte oder abgeschnittene PDF. | Erneut exportieren. |
 | `FEHLER: Kopfzeile unvollständig` | CSV/Excel ohne Spalten Songtitel, Interpret, Titel, Jahr. | Spaltennamen im Export prüfen. |
 
+### Schritte „Konzertliste herunterladen“ und „Konzertliste bauen und prüfen“
+
+Probleme mit den Konzerten halten die Songliste nie auf. Die zuletzt veröffentlichte Konzertliste bleibt online.
+
+| Code / Meldung | Bedeutung | Was tun |
+|---|---|---|
+| `[W90]` | Kein gültiger Link im Secret. | B4. |
+| `[W91]` | `JUKEBOX_Konzerte.csv` fehlt im Ordner (Lauf bleibt grün). | Datei hineinlegen, genau so benennen. |
+| `[W92]` | CSV gefunden, Download klappt nicht oder es ist keine Konzert-CSV. | Nächsten Lauf abwarten, sonst Export prüfen. |
+| `Prüfung FEHLER (a) … (e)` und `[E95]` | Die CSV ist auffällig: weniger als 20 Konzerte, Spalten fehlen, KonzertNr doppelt oder über 5 % unlesbare Felder. Der Lauf wird am Ende rot. | Export wiederholen. |
+| `Hinweis: Datensatz N: Feld … nicht lesbar` | Tippfehler in einem einzelnen Konzert, z. B. ein Datum, das es nicht gibt. Das Konzert erscheint trotzdem. | In der Datenbank korrigieren. |
+
+Notlösung ohne OneDrive: `manual/konzerte.csv` hochladen (ist dann öffentlich sichtbar).
+
 ### Schritt „state.json, Daten und Heartbeat speichern“
 
 | Code | Bedeutung |
 |---|---|
-| `[I70]` | state.json mit neuer Version, Zeilenzahl und Stand geschrieben. |
+| `[I70]` | state.json bzw. state_konzerte.json mit neuer Version, Zeilenzahl und Stand geschrieben. |
 | `[I71]` | heartbeat.txt aktualisiert (höchstens alle 30 Tage). |
 | `[I72]` | Nichts zu speichern. |
 | `[I73]` / `[W73]` | Gespeichert bzw. Push-Versuch wiederholt. Bleibt er rot: Settings → Actions → General → Workflow permissions auf **Read and write** stellen. |
@@ -211,6 +232,9 @@ erzeugt dieselben Dateien und den Bericht `parse_report.md`.
 | `[I60]` | Plan: Ereignis, geändert ja/nein, bauen/veröffentlichen. | Info. |
 | `[I61]` | Nur-prüfen-Lauf (Knopf „Auf neue Liste prüfen“): baut und speichert nichts. | Info. |
 | `[I62]` / `[I63]` | In OneDrive liegt eine neue Liste / keine neue Liste. Die App liest das Ergebnis an den Schrittnamen „Ergebnis: …“ ab (nicht umbenennen). | Info. |
+| `[I64]` | Welche Datenversion die Seite gerade ausliefert (Schritt „Veröffentlichte Version prüfen“). | Info. |
+| `[W65]` | Die Seite zeigt noch eine ältere Liste als gebaut wurde (ein früheres Veröffentlichen ist fehlgeschlagen). Das Veröffentlichen wird jetzt nachgeholt; „Auf neue Liste prüfen“ meldet dann „neue Liste“. | Nichts tun, ggf. in der App „Neue Liste holen“ tippen. |
+| `[W80]` | Veröffentlichen auf GitHub Pages ist fehlgeschlagen (GitHub-Störung), zweiter Versuch nach 60 s. | Nichts tun. Scheitert auch der 2. Versuch, holt der nächste Lauf es nach (`[W65]`). |
 | App: „Die Workflow-Datei auf GitHub ist noch die alte (HTTP 422 …)“ | `update.yml` kennt „nur prüfen“ nicht oder ist kaputt eingefügt. | `update.yml` neu per Upload in `.github/workflows` (B3). |
 | App: „GitHub-Schlüssel ist ungültig oder abgelaufen“ | HTTP 401. | Neuer Schlüssel (Teil C), in der App eintragen. |
 | App: „Schlüssel darf den Lauf nicht starten“ | HTTP 403/404: falsches Repository oder Recht „Actions“ fehlt. | Schlüssel prüfen: nur dieses Repo, Actions: Read and write. |

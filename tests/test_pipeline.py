@@ -275,22 +275,37 @@ def main():
           "nur_pruefen" in on["workflow_dispatch"]["inputs"]
           and all(n in names and f'"{n}"' in appjs for n in ("Ergebnis: neue Liste in OneDrive", "Ergebnis: keine neue Liste in OneDrive")), names)
     plan = next(st for st in steps if st.get("id") == "plan")["run"]
-    def run_plan(changed, check_only, event="workflow_dispatch"):
+    def run_plan(changed, check_only, event="workflow_dispatch", live="v1"):
         tmp = os.path.join(W, "gh_plan_out.txt"); open(tmp, "w").close()
-        env = dict(os.environ, CHANGED=changed, FORCE="false", CHECK=check_only, EVENT=event, GITHUB_OUTPUT=tmp)
+        env = dict(os.environ, CHANGED=changed, FORCE="false", CHECK=check_only, EVENT=event, LIVE=live, GITHUB_OUTPUT=tmp)
         pd = os.path.join(W, "gh_plan"); os.makedirs(os.path.join(pd, "site"), exist_ok=True)
         open(os.path.join(pd, "site", "data.json"), "w").write("{}")  # wie im Repo nach dem ersten Lauf
+        open(os.path.join(pd, "site", "version.json"), "w").write('{"version": "v1"}')
         subprocess.run(["bash", "-c", plan], env=env, cwd=pd, check=True, capture_output=True)
-        return dict(l.split("=", 1) for l in open(tmp).read().split())
+        out = dict(l.split("=", 1) for l in open(tmp).read().split())
+        assert out.pop("kbuild") == "false"   # Konzertliste: siehe test_konzerte.py
+        return out
     p1, p2, p3 = run_plan("true", "true"), run_plan("true", "false"), run_plan("false", "false")
     check("Workflow: Nur-prüfen-Lauf baut und veröffentlicht nie, normaler Lauf baut nur bei Änderung",
-          p1 == {"build": "false", "deploy": "false"} and p2 == {"build": "true", "deploy": "true"} and p3 == {"build": "false", "deploy": "false"}, [p1, p2, p3])
+          p1 == {"build": "false", "deploy": "false", "neu": "true"} and p2 == {"build": "true", "deploy": "true", "neu": "true"}
+          and p3 == {"build": "false", "deploy": "false", "neu": "false"}, [p1, p2, p3])
+    # Fall 15.12.2026: Liste gebaut und in state.json gespeichert, Veröffentlichen fehlgeschlagen
+    q1, q2, q3 = run_plan("false", "false", live="alt"), run_plan("false", "true", live="alt"), run_plan("false", "false", live="")
+    check("Workflow: Seite zeigt ältere Datenversion → Veröffentlichen wird nachgeholt, Prüfen meldet 'neu'; unbekannt → nichts",
+          q1 == {"build": "false", "deploy": "true", "neu": "true"} and q2 == {"build": "false", "deploy": "false", "neu": "true"}
+          and q3 == {"build": "false", "deploy": "false", "neu": "false"}, [q1, q2, q3])
+    res_if = {st.get("name"): st.get("if") for st in steps}
+    check("Workflow: Ergebnis-Schritte hängen an plan.neu (nicht nur an fetch.changed)",
+          res_if["Ergebnis: neue Liste in OneDrive"] == "steps.plan.outputs.neu == 'true'", res_if["Ergebnis: neue Liste in OneDrive"])
+    d1 = next(st for st in steps if st.get("id") == "deploy"); d2 = next((st for st in steps if st.get("id") == "deploy2"), None)
+    check("Workflow: Veröffentlichen hat einen zweiten Versuch", d1.get("continue-on-error") is True and d2 is not None
+          and "steps.deploy.outcome == 'failure'" in d2["if"], d2)
     save = next(st for st in steps if (st.get("name") or "").startswith("state.json"))["if"]
     check("Workflow: Nur-prüfen-Lauf speichert nichts im Repository", "nur_pruefen != 'true'" in save, save)
     check("Workflow: Rechte minimal (contents/pages/id-token write)", wf["permissions"] == {"contents": "write", "pages": "write", "id-token": "write"}, wf["permissions"])
     raw = open(os.path.join(REPO, ".github/workflows/update.yml"), encoding="utf-8").read()
     uses = [l for l in raw.splitlines() if "secrets." in l]
-    check("Workflow: Secret nur als Umgebungsvariable des Download-Schritts, nie in echo/run", len(uses) == 1 and "ONEDRIVE_PDF_URL: ${{ secrets.ONEDRIVE_PDF_URL }}" in uses[0], uses)
+    check("Workflow: Secret nur als Umgebungsvariable der Download-Schritte, nie in echo/run", [u.strip() for u in uses] == ["ONEDRIVE_PDF_URL: ${{ secrets.ONEDRIVE_PDF_URL }}"] * 2 + ["ONEDRIVE_KONZERTE_URL: ${{ secrets.ONEDRIVE_KONZERTE_URL }}"], uses)
     al = shutil.which("actionlint") or ("/tmp/al/actionlint" if os.path.exists("/tmp/al/actionlint") else None)
     if al:
         p = subprocess.run([al, ".github/workflows/update.yml"], cwd=REPO, capture_output=True, text=True)

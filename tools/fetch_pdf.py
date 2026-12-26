@@ -206,8 +206,8 @@ def classify(r: Resp) -> str:
     return f"unbekannter Inhalt ({r.ctype or 'ohne Content-Type'}, {len(b)} Bytes)"
 
 
-def accept_file(r: Resp, want: str | None = None) -> str | None:
-    """Gibt 'pdf'/'xlsx'/'csv' zurück, wenn die Antwort brauchbar ist."""
+def accept_file(r: Resp, want: str | None = None, kopf=("songtitel", "interpret")) -> str | None:
+    """Gibt 'pdf'/'xlsx'/'csv' zurück, wenn die Antwort brauchbar ist. kopf = Spalten, die eine CSV haben muss."""
     if r.status != 200 or r.err:
         return None
     b = r.body
@@ -216,11 +216,11 @@ def accept_file(r: Resp, want: str | None = None) -> str | None:
     if b[:2] == b"PK" and len(b) > 1000 and want in (None, "xlsx"):
         return "xlsx"
     if want in (None, "csv"):
-        head = b[:4000]
+        head = b[:4000].split(b"\n", 1)[0]   # nur die Kopfzeile (ein Schnitt mitten im Umlaut würde das Dekodieren stören)
         for enc in ("utf-8-sig", "cp1252"):
             try:
                 first = head.decode(enc).split("\n", 1)[0].lower()
-                if "songtitel" in first and "interpret" in first:
+                if all(k in first for k in kopf):
                     return "csv"
             except UnicodeDecodeError:
                 continue
@@ -278,18 +278,19 @@ def parse_time(s: str):
 LISTE_DATEI = (os.environ.get("LISTE_DATEI") or "Song-Liste.pdf").strip()
 
 
-def name_matches(name: str) -> bool:
-    if LISTE_DATEI == "*":
+def name_matches(name: str, datei: str | None = None) -> bool:
+    datei = datei or LISTE_DATEI
+    if datei == "*":
         return True
-    return name.strip().casefold() == LISTE_DATEI.casefold()
+    return name.strip().casefold() == datei.casefold()
 
 
-def pick_file(items):
+def pick_file(items, datei: str | None = None):
     """Nur Dateien mit dem Namen LISTE_DATEI; davon die neueste (bei "*": innerhalb von 10 Minuten CSV vor XLSX vor PDF)."""
     cands = []
     for it in items:
         name = it.get("name", "")
-        if not name_matches(name):
+        if not name_matches(name, datei):
             continue
         ext = os.path.splitext(name)[1].lower()
         if ext not in PRIO or "folder" in it:
@@ -304,9 +305,12 @@ def pick_file(items):
     return group[0], sorted(cands, key=lambda c: c[0], reverse=True)
 
 
-def try_folder(link: str, kind: str):
-    """Gibt (ergebnis, status) zurück. ergebnis = (bytes, dateityp, stand, name) oder None.
+def try_folder(link: str, kind: str, datei: str | None = None, kopf=("songtitel", "interpret"), melden=gh_error):
+    """Gibt (ergebnis, status) zurück. datei: gesuchter Dateiname (Standard LISTE_DATEI), kopf: Pflichtspalten einer CSV,
+    melden: Funktion für die Meldung im GitHub-Lauf (fetch_konzerte.py nimmt eine Warnung statt eines Fehlers).
+    ergebnis = (bytes, dateityp, stand, name) oder None.
     status: True = Ordner ok, 11/12 = Ordner, aber Fehler (Exit-Code), False = kein Ordner."""
+    datei = datei or LISTE_DATEI
     sid = share_id(link)
     urls = []  # (Beschriftung, Adresse, Header, Basis fuer Element-Download)
     if kind in ("personal", "unbekannt"):
@@ -333,19 +337,19 @@ def try_folder(link: str, kind: str):
         log("I21", f"Ordner erkannt: {len(items)} Einträge")
         for it in items[:30]:
             log("I21", f"  - {it.get('name')} · {it.get('size', '?')} Bytes · geändert {it.get('lastModifiedDateTime', '?')}")
-        chosen, cands = pick_file(items)
+        chosen, cands = pick_file(items, datei)
         if not chosen:
-            if LISTE_DATEI == "*":
+            if datei == "*":
                 log("E21", "Der Ordner enthält keine .pdf-, .csv- oder .xlsx-Datei.")
-                gh_error("[E21] Der OneDrive-Ordner enthält keine .pdf-, .csv- oder .xlsx-Datei.")
+                melden("[E21] Der OneDrive-Ordner enthält keine .pdf-, .csv- oder .xlsx-Datei.")
             else:
-                log("E21", f"Im Ordner liegt keine Datei namens „{LISTE_DATEI}“ (Groß-/Kleinschreibung egal). "
+                log("E21", f"Im Ordner liegt keine Datei namens „{datei}“ (Groß-/Kleinschreibung egal). "
                            f"Alle anderen Dateien werden absichtlich ignoriert. Datei genau so benennen.")
-                gh_error(f"[E21] Im OneDrive-Ordner fehlt die Datei „{LISTE_DATEI}“.")
+                melden(f"[E21] Im OneDrive-Ordner fehlt die Datei „{datei}“.")
             return None, 12
         t, ext, it = chosen
         log("I22", f"Gewählt: {it.get('name')} (geändert {it.get('lastModifiedDateTime')}, "
-                   f"{len(cands)} passende Datei(en), Regel: nur „{LISTE_DATEI}“, andere Dateien im Ordner werden ignoriert)")
+                   f"{len(cands)} passende Datei(en), Regel: nur „{datei}“, andere Dateien im Ordner werden ignoriert)")
         dl = it.get("@content.downloadUrl") or it.get("@microsoft.graph.downloadUrl")
         tries = []
         if dl:
@@ -357,7 +361,7 @@ def try_folder(link: str, kind: str):
         for lbl, du in tries:
             for n in range(1, TRIES + 1):
                 rr = http_get(du, headers=hdr if lbl == "Download über Element-ID" else None)
-                got = accept_file(rr, want)
+                got = accept_file(rr, want, kopf)
                 log("I23" if got else "W23", f"{lbl}, Versuch {n}/{TRIES}: HTTP {rr.status or '-'} · {classify(rr)}")
                 if got:
                     stand = t.date().isoformat() if t.year > 1 else ""
@@ -365,7 +369,7 @@ def try_folder(link: str, kind: str):
                 if n < TRIES:
                     time.sleep(PAUSE)
         log("E22", "Die gewählte Datei aus dem Ordner ließ sich nicht herunterladen.")
-        gh_error("[E22] Datei im OneDrive-Ordner gefunden, aber Download fehlgeschlagen.")
+        melden("[E22] Datei im OneDrive-Ordner gefunden, aber Download fehlgeschlagen.")
         return None, 11
     log("I24", "Kein Ordner-Listing möglich, behandle den Link als Datei-Link.")
     return None, False

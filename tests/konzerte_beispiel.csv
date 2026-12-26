@@ -1,0 +1,28 @@
+﻿KonzertNr;Interpret;KonzertDatum;Konzertort;KonzertPreis;KonzertOpenAir;KonzertThomas;KonzertTina;KonzertBemerkung
+"1";"Muster,Jörg";"13.06.1982";"Ahlen";"0,00";"Ja";"Ja";"Nein";"Das erste Konzert ...; mit Testband, The Beispiels"
+"2";"Testband";"13.06.1982";"Ahlen";"0,00";"Ja";"Ja";"Nein";"mit Jörg Muster"
+"3";"The Beispiels";"13.06.1982";"Ahlen";"0,00";"Ja";"Ja";"Nein";
+"4";"Muster,Jörg";"19.12.1984";"Dortmund, Große Halle";"14,32";"Nein";"Ja";"Nein";"Rockabend mit ""Testband"""
+"5";"Testband";"19.12.1984";"Dortmund, Große Halle";"14,32";"Nein";"Ja";"Nein";
+"6";"O'Probe,Anna";"06.10.1987";"Köln, Sporthalle";"20,45";"Nein";"Nein";"Ja";"Vorband: Nina
+mit Tina & Dennis"
+"7";"Grau,TJ & Kapelle";"01.05.1990";"Köln, Gloria";"23,00";"Nein";"Nein";"Ja";
+"8";"Zu Musterhausen,Gisela";"29.02.1992";"Bochum, Zeche";"18,00";"Nein";"Nein";"Ja";"Im Rahmen des ""Klang-Zeit""-Festivals"
+"9";"The Beispiels";"12.07.1995";"Bochum, Zeche";"25,31";"Nein";"Ja";"Ja";
+"10";"Über Den Wolken";"03.03.1998";"Münster, Jovel";"0,00";"Nein";"Nein";"Nein";
+"11";"B.C. Demo";"17.08.2001";"Bonn, Museumsplatz";"38,60";"Ja";"Nein";"Ja";"Vorgruppe: Die Übungen
+- Zugabe 1
+- Zugabe 2"
+"12";"Muster,Jörg";"09.09.2003";"Landschaftspark Nord, Kraftzentrale";"33,45";"Nein";"Nein";"Nein";
+"13";"König,Émile";"22.11.2005";"Köln, Philharmonie";"42,05";"Nein";"Nein";"Ja";
+"14";"Testband";"30.04.2008";"Essen, Grugahalle";"55,00";"Nein";"Ja";"Nein";"Abschiedstour; 3 Stunden"
+"15";"Straße 7";"14.02.2010";"Hagen, Hasper Hammer";"15,00";"Nein";"Nein";"Nein";
+"16";"Muster,Jörg";"05.06.2012";"Düsseldorf, Tonhalle";"62,90";"Nein";"Nein";"Ja";
+"17";"Neumann,Nora";"21.10.2014";"Köln, Gloria";"29,85";"Nein";"Nein";"Nein";
+"18";"The Beispiels";"31.12.2016";"Oberhausen, Arena";"99,95";"Nein";"Ja";"Nein";
+"19";"Kleinschmidt,Ole";"08.03.2018";"Bochum, Bahnhof Langendreer";"19,00";"Nein";"Nein";"Nein";
+"20";"Muster,Jörg";"16.08.2019";"Bochum, Zeltfest";"153,83";"Ja";"Nein";"Ja";"Festival"
+"21";"Neumann,Nora";"16.08.2019";"Bochum, Zeltfest";"0,00";"Ja";"Nein";"Ja";"Vorband"
+"22";"Über Den Wolken";"11.11.2022";"Köln, Luxor";"31,60";"Nein";"Nein";"Nein";
+"23";"Kleinschmidt,Ole";"02.05.2024";"Dortmund, Pauluskirche";"24,50";"Nein";"Nein";"Ja";
+"24";"König,Émile";"07.06.2026";"Köln, Philharmonie";"1.078,84";"Nein";"Nein";"Ja";

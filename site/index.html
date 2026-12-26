@@ -35,8 +35,12 @@
   <div class="bar">
     <img src="app-logo.png" class="logo" alt="" width="40" height="40">
     <h1>Musikliste</h1>
-    <div class="seg seg-view" role="tablist" aria-label="Ansicht">
-      <button type="button" data-view="songs" aria-pressed="true">Songs</button>
+    <div class="seg seg-area" role="group" aria-label="Bereich">
+      <button type="button" data-area="songs" aria-pressed="true">Songs</button>
+      <button type="button" data-area="konzerte" aria-pressed="false">Konzerte</button>
+    </div>
+    <div class="seg seg-view only-songs" role="tablist" aria-label="Ansicht">
+      <button type="button" data-view="songs" aria-pressed="true">Alle Songs</button>
       <button type="button" data-view="artists" aria-pressed="false">Interpreten</button>
     </div>
     <button type="button" id="helpbtn" class="iconbtn" aria-label="Hilfe" title="Hilfe">
@@ -46,26 +50,26 @@
       <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
     </button>
   </div>
-  <div id="stand" class="stand" aria-live="polite">Liste wird geladen …</div>
-  <div class="searchwrap">
+  <div id="stand" class="stand only-songs" aria-live="polite">Liste wird geladen …</div>
+  <div class="searchwrap only-songs">
     <input id="q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off"
            autocorrect="off" autocapitalize="off" spellcheck="false"
            placeholder="Suchen: Song, Interpret, Album" aria-label="Suchen">
     <button type="button" id="qclear" class="qclear" aria-label="Suchtext löschen" hidden>✕</button>
   </div>
-  <div id="recent" class="recent" hidden></div>
-  <div class="seg seg-scope" role="group" aria-label="Suchbereich">
+  <div id="recent" class="recent only-songs" hidden></div>
+  <div class="seg seg-scope only-songs" role="group" aria-label="Suchbereich">
     <button type="button" data-scope="all" aria-pressed="true">Alles</button>
     <button type="button" data-scope="song" aria-pressed="false">Songtitel</button>
     <button type="button" data-scope="artist" aria-pressed="false">Interpret</button>
     <button type="button" data-scope="album" aria-pressed="false">Album</button>
   </div>
-  <div class="tools">
+  <div class="tools only-songs">
     <button type="button" id="filterbtn" class="btn" aria-expanded="false" aria-controls="filters">Filter <span id="fcount"></span></button>
     <button type="button" id="reset" class="btn btn-reset" hidden>Zurücksetzen</button>
     <span id="count" class="count" aria-live="polite"></span>
   </div>
-  <div id="filters" class="filters" hidden>
+  <div id="filters" class="filters only-songs" hidden>
     <div class="frow">
       <div class="flabel">Sortieren</div>
       <div class="seg seg-sort" role="group" aria-label="Sortieren">
@@ -95,17 +99,95 @@
       </div>
     </div>
   </div>
-  <div id="subhead" class="subhead" hidden>
+  <div id="subhead" class="subhead only-songs" hidden>
     <button type="button" id="back" class="btn btn-back" aria-label="Zurück">‹ Zurück</button>
     <div id="subtitle" class="subtitle"></div>
+  </div>
+  <div id="konzerte-top" class="only-konzerte">
+    <div class="stand"><span class="live" aria-hidden="true">LIVE</span> <span id="k-stand" aria-live="polite">Konzertliste wird geladen …</span></div>
+    <div class="searchwrap">
+      <input id="k-artist" class="kinput" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Interpret" aria-label="Interpret">
+      <button type="button" class="qclear" data-kclear="artist" aria-label="Interpret löschen" hidden>✕</button>
+      <div id="k-artist-sugg" class="ksugg" hidden></div>
+    </div>
+    <div class="searchwrap">
+      <input id="k-place" class="kinput" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Konzertort" aria-label="Konzertort">
+      <button type="button" class="qclear" data-kclear="place" aria-label="Konzertort löschen" hidden>✕</button>
+      <div id="k-place-sugg" class="ksugg" hidden></div>
+    </div>
+    <div class="tools">
+      <button type="button" id="k-filterbtn" class="btn" aria-expanded="false" aria-controls="k-filters">Filter <span id="k-fcount"></span></button>
+      <button type="button" id="k-reset" class="btn btn-reset" hidden>Zurücksetzen</button>
+      <span id="k-count" class="count" aria-live="polite"></span>
+    </div>
+    <div id="k-filters" class="filters" hidden>
+    <div class="frow">
+      <div class="flabel">Sortieren</div>
+      <div class="seg" id="k-sort" role="group" aria-label="Sortieren">
+        <button type="button" data-value="datum" aria-pressed="true">Datum</button>
+        <button type="button" data-value="interpret" aria-pressed="false">Interpret</button>
+        <button type="button" data-value="ort" aria-pressed="false">Ort</button>
+      </div>
+      <div class="seg" id="k-dir" role="group" aria-label="Richtung">
+        <button type="button" data-value="ab" aria-pressed="true">Neueste zuerst</button>
+        <button type="button" data-value="auf" aria-pressed="false">Älteste zuerst</button>
+      </div>
+    </div>
+    <div class="frow">
+      <div class="flabel">Datum von–bis</div>
+      <div class="krange">
+        <input id="k-from" type="date" aria-label="Datum von"><span>–</span><input id="k-to" type="date" aria-label="Datum bis">
+      </div>
+    </div>
+    <div class="frow">
+      <div class="flabel">Ticketpreis von–bis (€)</div>
+      <div class="krange">
+        <input id="k-pfrom" type="text" inputmode="decimal" autocomplete="off" placeholder="von" aria-label="Ticketpreis von"><span>–</span><input id="k-pto" type="text" inputmode="decimal" autocomplete="off" placeholder="bis" aria-label="Ticketpreis bis">
+      </div>
+      <p class="hint">„–“ in der Liste heißt: kein Preis bekannt. Das zählt hier als 0 €.</p>
+    </div>
+    <div class="frow ktri">
+      <div class="flabel">Open Air</div>
+      <div class="seg" data-ktri="openair" role="group" aria-label="Open Air">
+        <button type="button" data-value="" aria-pressed="true">egal</button>
+        <button type="button" data-value="ja" aria-pressed="false">ja</button>
+        <button type="button" data-value="nein" aria-pressed="false">nein</button>
+      </div>
+    </div>
+    <div class="frow ktri">
+      <div class="flabel">mit Thomas</div>
+      <div class="seg" data-ktri="thomas" role="group" aria-label="mit Thomas">
+        <button type="button" data-value="" aria-pressed="true">egal</button>
+        <button type="button" data-value="ja" aria-pressed="false">ja</button>
+        <button type="button" data-value="nein" aria-pressed="false">nein</button>
+      </div>
+    </div>
+    <div class="frow ktri">
+      <div class="flabel">mit Tina</div>
+      <div class="seg" data-ktri="tina" role="group" aria-label="mit Tina">
+        <button type="button" data-value="" aria-pressed="true">egal</button>
+        <button type="button" data-value="ja" aria-pressed="false">ja</button>
+        <button type="button" data-value="nein" aria-pressed="false">nein</button>
+      </div>
+    </div>
+    <div class="frow">
+      <div class="flabel">Bemerkung</div>
+      <div class="searchwrap">
+        <input id="k-note" class="kinput" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="z. B. Vorband, Festival" aria-label="Bemerkung">
+        <button type="button" class="qclear" data-kclear="note" aria-label="Bemerkung löschen" hidden>✕</button>
+      </div>
+    </div>
+    </div>
   </div>
 </header>
 
 <main>
-  <div id="empty" class="empty" hidden></div>
-  <div id="list" class="vlist" role="list"></div>
-  <div id="artists" class="vlist" role="list" hidden></div>
-  <div id="sub" class="vlist" role="list" hidden></div>
+  <div id="empty" class="empty only-songs" hidden></div>
+  <div id="list" class="vlist only-songs" role="list"></div>
+  <div id="artists" class="vlist only-songs" role="list" hidden></div>
+  <div id="sub" class="vlist only-songs" role="list" hidden></div>
+  <div id="k-empty" class="empty only-konzerte" hidden></div>
+  <div id="k-list" class="only-konzerte" role="list"></div>
 </main>
 
 <div id="toast" class="toast" role="status" hidden></div>
@@ -124,6 +206,17 @@
       <button type="button" id="d-more" class="btn btn-primary">Mehr von diesem Interpreten</button>
       <button type="button" id="d-albumbtn" class="btn btn-primary">Ganzes Album</button>
       <button type="button" id="d-close" class="btn">Schließen</button>
+    </div>
+  </div>
+</div>
+
+<div id="k-detail" class="overlay" hidden>
+  <div class="card kcard" role="dialog" aria-modal="true" aria-labelledby="k-d-name">
+    <div id="k-d-name" class="d-song"></div>
+    <div id="k-d-body" class="kbody"></div>
+    <div class="kbuttons">
+      <button type="button" id="k-d-back" class="btn btn-back" hidden>‹ Zurück</button>
+      <button type="button" id="k-d-close" class="btn">Schließen</button>
     </div>
   </div>
 </div>
@@ -167,7 +260,7 @@
           <button type="button" data-value="ausfuehrlich">Ausführlich</button>
           <button type="button" data-value="kompakt">Kompakt</button>
         </div>
-        <p class="hint">Ausführlich: Song, Interpret, Album und Jahr. Kompakt: Song und Interpret in einer Zeile.</p>
+        <p class="hint">Ausführlich: Song, Interpret, Album und Jahr. Kompakt: Song und Interpret in einer Zeile. Gilt auch für die Konzerte.</p>
       </div>
     </details>
     <details class="acc">
@@ -205,6 +298,8 @@
           <dt>Songs</dt><dd id="i-count">–</dd>
           <dt>Zuletzt geprüft</dt><dd id="i-checked">–</dd>
           <dt>Datenversion</dt><dd id="i-version">–</dd>
+          <dt>Stand der Konzerte</dt><dd id="i-kstand">–</dd>
+          <dt>Konzerte</dt><dd id="i-kcount">–</dd>
         </dl>
         <div class="set-buttons">
           <button type="button" id="set-check" class="btn btn-primary">Auf neue Liste prüfen</button>
@@ -218,7 +313,7 @@
     <details class="acc" id="acc-github">
       <summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><path d="M7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm5.6-4A6 6 0 1 0 12.6 14H16v3h3v-3h2v-4z"/></g></svg><span class="acc-title">GitHub-Verbindung</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></summary>
       <div class="acc-body">
-        <p class="hint">Damit die beiden Knöpfe oben direkt in OneDrive nachsehen, braucht die App einmal einen GitHub-Schlüssel. Er bleibt nur auf diesem Gerät gespeichert.</p>
+        <p class="hint">Damit die beiden Knöpfe bei „Liste &amp; Aktualisierung“ direkt in OneDrive nachsehen, braucht die App einmal einen GitHub-Schlüssel. Er bleibt nur auf diesem Gerät gespeichert.</p>
         <p class="gh-state" id="gh-state">Nicht verbunden</p>
         <label class="field"><span>Repository</span><input id="gh-repo" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="name/repository"></label>
         <label class="field"><span>Schlüssel</span><input id="gh-token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…"></label>
@@ -316,6 +411,61 @@
   </div>
 </div>
 
+<div id="khelp" class="page" role="dialog" aria-modal="true" aria-labelledby="khelp-title" hidden>
+  <div class="page-head">
+    <button type="button" id="khelp-close" class="backbtn" aria-label="Zurück"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></button>
+    <h2 id="khelp-title">Hilfe Konzerte</h2>
+    <img src="app-logo.png" class="page-logo" alt="Logo" width="56" height="56">
+  </div>
+  <div class="page-body">
+    <details class="acc" open>
+      <summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg><span class="acc-title">Konzerte suchen</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></summary>
+      <div class="acc-body">
+        <p>Oben links wechselst du zwischen <b>Songs</b> und <b>Konzerte</b>. Die App merkt sich, wo du zuletzt warst.</p>
+        <p>Tipp bei <b>Interpret</b> oder <b>Konzertort</b> etwas ein, zum Beispiel <b>hornsby</b> oder <b>zeche</b>. Ein Teil des Namens reicht. Die Treffer kommen sofort.</p>
+        <p>Unter dem Feld erscheinen Vorschläge. Antippen übernimmt sie.</p>
+        <p>Vor- und Nachname gehen in jeder Reihenfolge, Umlaute und Groß- oder Kleinschreibung sind egal.</p>
+        <p>Füllst du beide Felder aus, müssen beide passen.</p>
+      </div>
+    </details>
+    <details class="acc">
+      <summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/></svg><span class="acc-title">Filter</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></summary>
+      <div class="acc-body">
+        <p>Tipp auf <b>Filter</b>. Dort kannst du einschränken:</p>
+        <ul><li><b>Datum von–bis:</b> am Anfang steht dort das erste und das letzte Konzert der Liste</li><li><b>Ticketpreis von–bis</b></li><li><b>Open Air</b>, <b>mit Thomas</b>, <b>mit Tina:</b> egal, ja oder nein</li><li><b>Bemerkung:</b> sucht im Text, zum Beispiel <b>Vorband</b> oder <b>Festival</b></li></ul>
+        <p>Ein Strich <b>–</b> beim Preis heißt: kein Preis bekannt.</p>
+        <p><b>Zurücksetzen</b> löscht alle Eingaben.</p>
+      </div>
+    </details>
+    <details class="acc">
+      <summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4 3 8h3v12h2V8h3zm10 16 4-4h-3V4h-2v12h-3z"/></svg><span class="acc-title">Sortieren</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></summary>
+      <div class="acc-body">
+        <p>Unter <b>Filter</b> ganz oben: nach <b>Datum</b>, <b>Interpret</b> (Nachname) oder <b>Ort</b>. Darunter stellst du die Richtung um.</p>
+        <p>Am Anfang stehen die neuesten Konzerte oben.</p>
+      </div>
+    </details>
+    <details class="acc">
+      <summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h16v16H4zm3 4v2h10V8zm0 5v2h7v-2z"/></svg><span class="acc-title">Alles zu einem Konzert</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></summary>
+      <div class="acc-body">
+        <p>Tipp auf ein Konzert: Du siehst Datum, Ort, Preis und die ganze Bemerkung.</p>
+        <ul><li><b>Am selben Abend:</b> wer dort noch gespielt hat</li><li><b>Weitere Konzerte dieses Interpreten:</b> alle anderen Termine</li></ul>
+        <p>Beides kannst du antippen. <b>‹ Zurück</b> führt wieder zum Konzert davor.</p>
+      </div>
+    </details>
+    <details class="acc">
+      <summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 10A7.5 7.5 0 0 0 5.4 8 6 6 0 0 0 6 20h13a5 5 0 0 0 .4-10zM12 17l-4-4h2.5V9.5h3V13H16z"/></svg><span class="acc-title">Neue Konzerte und ohne Internet</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></summary>
+      <div class="acc-body">
+        <p>Die Konzerte sind auch <b>ohne Internet</b> da.</p>
+        <p>Neue Konzerte kommen von selbst, sobald die Datei <b>JUKEBOX_Konzerte.csv</b> im OneDrive-Ordner erneuert ist und du die App mit Internet öffnest. Oben steht, von wann die Liste ist.</p>
+        <p>Sofort nachsehen: <b>Einstellungen → Liste &amp; Aktualisierung → Auf neue Liste prüfen</b>. Der Knopf prüft Songs und Konzerte.</p>
+      </div>
+    </details>
+    <button type="button" id="khelp-more" class="btn khelp-more">Hilfe zu Songs und Einstellungen</button>
+    <p class="page-version">Musikliste · Version <span class="appver">–</span></p>
+  </div>
+</div>
+
+<script src="konzerte.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

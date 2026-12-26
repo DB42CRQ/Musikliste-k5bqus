@@ -32,7 +32,7 @@ HEADERS = ["songtitel", "interpret", "titel", "jahr"]
 COL_TOL = 2.0   # pt, Toleranz Spaltenanfang
 ROW_TOL = 2.0   # pt, Toleranz gleiche Zeile
 MIN_ROWS_PAGE, MAX_ROWS_PAGE = 25, 50
-YEAR_MIN, YEAR_MAX = 1900, 2026
+YEAR_MIN, YEAR_MAX = 1900, dt.date.today().year + 1   # nächstes Jahr erlaubt (Vorab-Erscheinungen)
 
 WOCHENTAGE = "Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag"
 MONATE = ["januar", "februar", "märz", "april", "mai", "juni", "juli",
@@ -392,7 +392,7 @@ def build(args):
     share = filled / n if n else 0
     gate.append(("(a) ≥ 99,9 % mit Songtitel und Interpret", n > 0 and share >= 0.999,
                  f"{filled} von {n} = {share * 100:.3f} %"))
-    gate.append(("(b) Jahr leer oder 1900–2026", not bad_years,
+    gate.append((f"(b) Jahr leer oder {YEAR_MIN}–{YEAR_MAX}", not bad_years,
                  f"{len(bad_years)} ungültige Jahre" + (f", z. B. {bad_years[0][1][:4]}" if bad_years else "")))
     if kind == "pdf":
         pp = meta["per_page"]

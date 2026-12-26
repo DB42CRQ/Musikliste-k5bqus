@@ -410,6 +410,29 @@
       fmt(IDX.artistCount[a]) + (IDX.artistCount[a] === 1 ? " Song" : " Songs") + "</div></div>";
   }
 
+  // ------------------------------------------------------------------ Bereich Songs | Konzerte (Konzerte: konzerte.js)
+  const LS_AREA = "musikliste-bereich";
+  let area = "songs";
+  try { if (localStorage.getItem(LS_AREA) === "konzerte") area = "konzerte"; } catch (e) { /* egal */ }
+  let songsScroll = 0, songsStale = false; // songsStale: Songliste muss beim Zurueckwechseln neu gezeichnet werden
+  const songView = () => (sub ? vSub : S.view === "artists" ? vArtists : vSongs);
+  function applyArea() {
+    document.body.dataset.area = area;
+    document.querySelectorAll(".seg-area button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.area === area)));
+    $("top").classList.toggle("open", area === "songs" ? !$("filters").hidden : K.filtersOpen());
+  }
+  function setArea(a) {
+    if (a === area) return;
+    if (area === "songs") songsScroll = window.scrollY; else K.leave();
+    area = a;
+    try { localStorage.setItem(LS_AREA, a); } catch (e) { /* egal */ }
+    applyArea();
+    if (a === "konzerte") { K.enter(); return; }
+    if (songsStale) { songsStale = false; refresh(true); }
+    window.scrollTo({ top: songsScroll, behavior: "instant" });
+    requestAnimationFrame(() => songView().update());
+  }
+
   // ------------------------------------------------------------------ Oberflaeche
   const elList = $("list"), elArtists = $("artists"), elSub = $("sub"), elEmpty = $("empty");
   const vSongs = new VList(elList, renderSong, openDetail);
@@ -461,6 +484,7 @@
   }
 
   function refresh(keepScroll) {
+    if (area === "konzerte") { songsStale = true; return; }
     if (!IDX) return;
     saveState();
     syncControls();
@@ -594,6 +618,8 @@
     $("i-count").textContent = D ? fmt(D.rows.length) : "–";
     $("i-checked").textContent = fmtTime(+localStorage.getItem(LS_CHECKED) || 0);
     $("i-version").textContent = D ? D.version : "–";
+    $("i-kstand").textContent = K.data ? (K.data.stand || "?") : "–";
+    $("i-kcount").textContent = K.data ? fmt(K.data.rows.length) : "–";
     document.querySelectorAll(".appver").forEach((e) => { e.textContent = APP_VERSION; });
     renderRecent();
     syncGh();
@@ -611,6 +637,7 @@
   function closeSettings() {
     $("settings").hidden = true;
     refresh(true);
+    K.refresh(true);
     requestAnimationFrame(() => window.scrollTo({ top: settingsScroll, behavior: "auto" }));
   }
   function changeSetting(key, val) {
@@ -623,11 +650,15 @@
   let helpScroll = 0;
   function openHelp() {
     helpScroll = window.scrollY;
+    showHelp(area === "konzerte" ? "khelp" : "help");
+  }
+  function showHelp(id) {
     document.querySelectorAll(".appver").forEach((e) => { e.textContent = APP_VERSION; });
-    $("help").hidden = false; $("help").scrollTop = 0;
+    $("help").hidden = id !== "help"; $("khelp").hidden = id !== "khelp";
+    $(id).scrollTop = 0;
   }
   function closeHelp() {
-    $("help").hidden = true;
+    $("help").hidden = true; $("khelp").hidden = true;
     requestAnimationFrame(() => window.scrollTo({ top: helpScroll, behavior: "auto" }));
   }
   // ------------------------------------------------------------------ GitHub-Verbindung
@@ -709,7 +740,7 @@
     netz: "GitHub ist gerade nicht erreichbar. Bitte später noch einmal versuchen.",
     offline: "Keine Internetverbindung. Die gespeicherte Liste bleibt aktiv.",
     zeit: "GitHub braucht gerade sehr lange. Bitte in ein paar Minuten noch einmal versuchen.",
-    workflow: "Die Workflow-Datei auf GitHub ist noch die alte. Bitte .github/workflows/update.yml durch update.yml.txt ersetzen.",
+    workflow: "Die Workflow-Datei auf GitHub ist noch die alte. Bitte .github/workflows/update.yml durch die neue update.yml ersetzen.",
     lauf: "Der GitHub-Lauf ist fehlgeschlagen. Dennis findet die Meldung unter GitHub → Actions.",
   };
   const ghErrText = (e) => (GH_ERR[e.code] || GH_ERR.github) + (e.info ? " (" + e.info + ")" : "");
@@ -758,9 +789,13 @@
   const standTxt = () => (D && D.stand ? "Stand " + D.stand : "Stand unbekannt");
   async function doCheck(st) {
     st.textContent = "Prüfe …";
-    const r = await checkUpdate(true);
-    if (r === "neu" || (r === "aktuell" && !ghCfg())) setAvail(false);
-    if (r === "neu") { st.textContent = "Neue Liste geladen · " + standTxt() + " · " + fmt(D.rows.length) + " Songs"; return; }
+    const [r, k] = await Promise.all([checkUpdate(), K.checkUpdate()]);
+    if (r === "neu" || k === "neu" || (r === "aktuell" && !ghCfg())) setAvail(false);
+    if (r === "neu" || k === "neu") {
+      st.textContent = [r === "neu" ? "Neue Liste geladen · " + standTxt() + " · " + fmt(D.rows.length) + " Songs" : "",
+        k === "neu" ? "Neue Konzertliste geladen · " + K.standTxt() : ""].filter(Boolean).join(". ");
+      return;
+    }
     if (r === "offline") { st.textContent = GH_ERR.offline; return; }
     const cfg = ghCfg();
     if (!cfg) {
@@ -775,6 +810,12 @@
         "Die Liste ist aktuell (" + standTxt() + "). In OneDrive liegt keine neuere Datei.";
     } catch (e) { st.textContent = ghErrText(e); }
   }
+  async function publishedVersion(file) {
+    try {
+      const r = await fetch(file + "?t=" + Date.now(), { cache: "no-store" });
+      return r.ok ? (await r.json()).version || null : null;
+    } catch (e) { return null; }
+  }
   async function reloadPublished() {
     let ver = null;
     try { const v = await (await fetch("version.json?t=" + Date.now(), { cache: "no-store" })).json(); ver = v.version || null; } catch (e) { ver = null; }
@@ -788,7 +829,9 @@
     if (!navigator.onLine) { st.textContent = GH_ERR.offline; return; }
     const cfg = ghCfg();
     const before = D ? D.version : null;
+    const kBefore = K.data ? K.data.version : null;
     if (cfg) {
+      const pub = await publishedVersion("version.json"), kPub = await publishedVersion("konzerte-version.json");
       st.textContent = "Hole die Liste aus OneDrive …";
       let g;
       try {
@@ -798,9 +841,9 @@
         st.textContent = "Neue Liste ist gebaut, lade sie aufs Gerät …";
         const until = Date.now() + 5 * 60000;
         for (;;) {
-          let v = null;
-          try { v = await (await fetch("version.json?t=" + Date.now(), { cache: "no-store" })).json(); } catch (e) { v = null; }
-          if (v && v.version && v.version !== before) break;
+          const v = await publishedVersion("version.json"), k = await publishedVersion("konzerte-version.json");
+          if ((v && v !== pub) || (k && k !== kPub)) break;
+          if ((v && v !== before) || (k && kBefore && k !== kBefore)) break;  // war schon veroeffentlicht, aber noch nicht auf dem Geraet
           if (Date.now() > until) { st.textContent = "Die neue Liste ist gebaut, aber noch nicht abrufbar. Bitte in ein paar Minuten auf „Auf neue Liste prüfen“ tippen."; return; }
           await sleep(ghPoll());
         }
@@ -809,12 +852,19 @@
       st.textContent = "Lade die Liste neu …";
     }
     try {
+      const k = await K.checkUpdate();
+      const v = await publishedVersion("version.json");
+      if (k === "neu" && v && v === before) {  // nur die Konzertliste ist neu: die grosse Songliste nicht noch einmal laden
+        setAvail(false);
+        st.textContent = "Neue Konzertliste geladen · " + K.standTxt();
+        return;
+      }
       const d = await reloadPublished();
       if (D && D.version !== before) refreshIfVisible();
       setAvail(false);
       const same = d.version === before;
       st.textContent = (same ? "Die Liste war schon aktuell und ist neu geladen" : "Neue Liste geladen") +
-        " · " + fmt(d.rows.length) + " Songs · Stand " + (d.stand || "");
+        " · " + fmt(d.rows.length) + " Songs · Stand " + (d.stand || "") + (k === "neu" ? ". Neue Konzertliste geladen · " + K.standTxt() : "");
     } catch (e) {
       st.textContent = "Neu laden hat nicht geklappt. Die gespeicherte Liste bleibt aktiv.";
     }
@@ -825,6 +875,8 @@
     $("setbtn").addEventListener("click", openSettings);
     $("helpbtn").addEventListener("click", openHelp);
     $("help-close").addEventListener("click", closeHelp);
+    $("khelp-close").addEventListener("click", closeHelp);
+    $("khelp-more").addEventListener("click", () => showHelp("help"));
     $("set-close").addEventListener("click", closeSettings);
     document.querySelectorAll("[data-setting]").forEach((g) => g.addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
@@ -855,6 +907,10 @@
 
   function wire() {
     wireSettings();
+    K.wire();
+    document.querySelector(".seg-area").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (b) setArea(b.dataset.area);
+    });
     $("q").addEventListener("input", onInput);
     $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); remember(S.q); $("q").blur(); } });
     $("q").addEventListener("blur", () => remember(S.q));
@@ -897,7 +953,7 @@
       f.hidden = !open; $("filterbtn").setAttribute("aria-expanded", String(open));
       // Offener Filterbereich: Kopf scrollt mit, damit die Treffer darunter erreichbar bleiben
       $("top").classList.toggle("open", open);
-      requestAnimationFrame(() => (sub ? vSub : S.view === "artists" ? vArtists : vSongs).update());
+      requestAnimationFrame(() => songView().update());
     });
     $("reset").addEventListener("click", () => {
       const v = S.view;
@@ -910,7 +966,8 @@
     $("detail").addEventListener("click", (e) => { if (e.target === $("detail")) closeDetail(); });
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
-      if (!$("detail").hidden) closeDetail(); else if (!$("settings").hidden) closeSettings(); else if (!$("help").hidden) closeHelp();
+      if (K.closeDetail()) return;
+      if (!$("detail").hidden) closeDetail(); else if (!$("settings").hidden) closeSettings(); else if (!$("help").hidden || !$("khelp").hidden) closeHelp();
     });
     // "Mehr von diesem Interpreten": Interpreten-Seite; Zurueck fuehrt dorthin, wo man herkam (Suche bleibt erhalten)
     $("d-more").addEventListener("click", () => { const i = detailIdx; closeDetail(); openSub("artist", IDX.ai[i], sub ? sub.from : S.view); });
@@ -918,11 +975,11 @@
     let ticking = false;
     const onScroll = () => {
       if (ticking) return; ticking = true;
-      requestAnimationFrame(() => { ticking = false; (sub ? vSub : S.view === "artists" ? vArtists : vSongs).update(); });
+      requestAnimationFrame(() => { ticking = false; if (area === "songs") songView().update(); });
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { checkUpdate(); K.checkUpdate(); } });
   }
 
   // ------------------------------------------------------------------ Laden und Aktualisieren
@@ -1001,7 +1058,9 @@
     applySettings();
     buildStatic();
     wire();
+    applyArea();
     syncControls();
+    K.start();   // laedt die Konzertliste unabhaengig von der Songliste
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("sw.js").catch(() => { /* egal */ });
     }
@@ -1019,14 +1078,16 @@
       window.__loadMs = performance.now() - t0;
     } else {
       $("stand").textContent = "Noch keine Liste vorhanden.";
-      elEmpty.hidden = false;
+      elEmpty.hidden = false;   // im Bereich Konzerte per CSS ausgeblendet
       elEmpty.textContent = "Die Liste konnte noch nicht geladen werden. Bitte einmal mit Internet öffnen.";
     }
     window.__ready = true;
     checkUpdate();
   }
+  const K = window.Konzerte({ $, fmt, esc, norm, normIdx, strictNorm, has, highlight, collator, stripThe, toast,
+    get SET() { return SET; }, isActive: () => area === "konzerte" });
   // fuer Tests
   window.__ml = { norm, normIdx, normMap, highlight, get S() { return S; }, get N() { return N; }, get SET() { return SET; },
-    search: () => search().res.length, checkUpdate, ghRepoGuess };
+    search: () => search().res.length, checkUpdate, ghRepoGuess, K };
   start();
 })();

@@ -11,11 +11,15 @@ Inbetriebnahme Schritt für Schritt: **ANLEITUNG_DENNIS.md**. Bedienung für das
 ```
 site/                       die App (wird auf GitHub Pages veröffentlicht)
   index.html app.js style.css sw.js manifest.webmanifest icon-180/192/512.png
+  konzerte.js               Bereich „Konzerte“ (Suche, Filter, Liste, Detailkarte)
   data.json version.json    entstehen im Lauf (nicht von Hand bearbeiten)
   app-logo.png              App-Logo oben links und in der Hilfe (einfach durch eine eigene Datei gleichen Namens ersetzen)
+  konzerte.json konzerte-version.json   Konzertliste, entsteht im Lauf
   logo-maske.png            DB-42-Logo als Form (nur in den Einstellungen), wird in der Farbe der Farbwelt eingefärbt
 tools/
   fetch_pdf.py              holt die Datei aus OneDrive (Ordner- oder Datei-Link), vergleicht SHA-256 mit state.json
+  fetch_konzerte.py         holt JUKEBOX_Konzerte.csv aus demselben Ordner (nutzt fetch_pdf.py), Vergleich mit state_konzerte.json
+  build_konzerte.py         CSV → konzerte.json + konzerte-version.json, mit Prüfung
   build_data.py             PDF/CSV/XLSX → data.json + version.json + parse_report.md, mit Qualitätstor
   prepare_site.py           kopiert site/ nach _site/ und trägt Versionen in sw.js ein
   make_icons.py             erzeugt die Icons (Pillow)
@@ -23,6 +27,7 @@ tests/                      Abnahmetests (Parser, Downloader gegen lokalen Mock-
 manual/                     Notlösung: liste.pdf hier ablegen, dann wird OneDrive nicht gefragt
 .github/workflows/update.yml  der automatische Lauf "Liste aktualisieren"
 state.json                  SHA-256 und Version der zuletzt veröffentlichten Liste (Startwert leer)
+state_konzerte.json         dasselbe für die Konzertliste (entsteht im Lauf)
 heartbeat.txt               entsteht im Lauf, höchstens alle 30 Tage aktualisiert
 ```
 
@@ -49,6 +54,7 @@ Tests (brauchen zusätzlich `reportlab pyyaml playwright` und Chromium):
 
 ```bash
 python tests/test_pipeline.py --pdf Musikliste_Testdatei.pdf --csv Musikliste_Testdatei.csv --work /tmp/mltest
+python tests/test_konzerte.py --data-a /tmp/mltest/pdf        # optional --csv JUKEBOX_Konzerte.csv
 python tests/test_app.py --data-a /tmp/mltest/pdf --csv Musikliste_Testdatei.csv --work /tmp/mlapp --shots tests/screenshots
 ```
 
@@ -82,3 +88,8 @@ Wo das Konzept offen war, gilt die einfachste robuste Wahl:
 19. **Action-Versionen:** checkout@v5, setup-python@v6, upload-artifact@v4, configure-pages@v5, upload-pages-artifact@v4, deploy-pages@v4.
 25. **Knöpfe mit GitHub-Verbindung:** „Auf neue Liste prüfen“ startet über die GitHub-API einen Lauf mit `nur_pruefen` (baut nichts) und liest das Ergebnis an zwei Schrittnamen ab; „Neue Liste holen“ startet den normalen Lauf und lädt danach die veröffentlichte Liste. Schlüssel = fein begrenztes Token (nur Actions dieses Repos), nur im localStorage des Geräts, nie im Repo (öffentliche Seite).
 26. **Nur `Song-Liste.pdf`:** Im OneDrive-Ordner liegen weitere PDFs. fetch_pdf.py berücksichtigt nur die Datei `Song-Liste.pdf` (Groß-/Kleinschreibung egal), alle anderen werden ignoriert. Fehlt sie: `[E21]`, Exit 12. Anderer Name über die Umgebungsvariable `LISTE_DATEI` (Repo-Variable), `*` = alte Regel (neueste Datei).
+27. **Konzerte:** eigener Datensatz mit eigener Version, damit jede Liste einzeln als „neu“ erkannt wird. Fehler bei den Konzerten blockieren die Songliste nicht. `tests/konzerte_beispiel.csv` enthält erfundene Daten; die echte CSV gehört nicht in dieses öffentliche Repo.
+28. **Preis 0,00** heißt „kein Preis bekannt“: Anzeige „–“, im Preisfilter zählt er als 0 €.
+29. **Namen der Konzerte:** „Nachname,Vorname“ wird als „Vorname Nachname“ gezeigt und nach Nachname sortiert; „Grey,JJ & Mofro“ wird „JJ Grey & Mofro“.
+30. **„Am selben Abend“** = gleiches Datum und gleicher Konzertort.
+31. **Jahresprüfung der Songliste:** erlaubt bis zum nächsten Kalenderjahr (vorher fest bis 2026).

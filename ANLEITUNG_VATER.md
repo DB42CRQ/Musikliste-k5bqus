@@ -16,9 +16,17 @@
 - **Alles / Songtitel / Interpret / Album:** legt fest, wo gesucht wird.
 - **Filter:** Hier findest du die **Buchstaben A–Z** (antippen, nochmal antippen hebt auf),
   die **Jahrzehnte** (50er bis 2020er) und **Jahr von–bis**.
-- **Interpreten:** Oben rechts umschalten. Du siehst alle Interpreten mit Anzahl Songs.
+- **Interpreten:** Oben unter „Songs“ umschalten. Du siehst alle Interpreten mit Anzahl Songs.
 - **Song antippen:** zeigt alles groß. Dort gibt es „Mehr von diesem Interpreten“ und „Ganzes Album“.
 - **Zurücksetzen** löscht alle Filter.
+
+## Konzerte
+
+- Ganz oben auf **Konzerte** tippen. Mit **Songs** geht es zurück. Die App merkt sich, wo du zuletzt warst.
+- **Interpret** oder **Konzertort** eintippen, ein Teil des Namens reicht. Beides zusammen geht auch.
+- **Filter:** Datum, Ticketpreis, Open Air, mit Thomas, mit Tina, Text in der Bemerkung. Hier stellst du auch die Sortierung um.
+- **Konzert antippen:** zeigt alles, dazu wer **am selben Abend** gespielt hat und **weitere Konzerte** des Interpreten.
+- Ein Strich **–** beim Preis heißt: kein Preis bekannt.
 
 ## Einstellungen (Zahnrad oben rechts)
 
@@ -28,9 +36,10 @@
 - **Zuletzt gesucht:** deine letzten Suchen unter dem Suchfeld.
 - **Hilfe:** Knopf **?** neben dem Zahnrad.
 
-## Neue Liste
+## Neue Listen
 
 Exportiere die Liste wie bisher in den OneDrive-Ordner und nenne sie **Song-Liste.pdf**.
-**Ersetze die Datei, lösche den Ordner nicht.**
-Die App holt die neue Liste von selbst, sobald du sie mit Internet öffnest.
+Die Konzerte kommen aus der Datei **JUKEBOX_Konzerte.csv** im selben Ordner.
+**Ersetze die Dateien, lösche den Ordner nicht.**
+Die App holt neue Listen von selbst, sobald du sie mit Internet öffnest.
 Oben steht immer, von wann die Liste ist.

@@ -271,6 +271,9 @@ async def main_async(a):
     json.dump({"version": d70["version"], "stand": d70["stand"], "zeilen": d70["zeilen"]}, open(os.path.join(root, "_versions", "P", "version.json"), "w"))
     A = json.load(open(os.path.join(a.data_a, "data.json")))
     ref = Ref(A)
+    # Konzertliste (erfundene Beispieldaten); die eigentlichen Konzert-Tests stehen in test_konzerte.py
+    subprocess.run([sys.executable, os.path.join(REPO, "tools", "build_konzerte.py"), "--csv", os.path.join(HERE, "konzerte_beispiel.csv"),
+                    "--stand", "2025-10-23", "--out", root], check=True, capture_output=True)
     httpd, port = serve(root)
     url = f"http://127.0.0.1:{port}/"
 

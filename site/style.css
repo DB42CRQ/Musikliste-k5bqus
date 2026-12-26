@@ -341,3 +341,73 @@ header#top.open { position: relative; }
 .gh-state { margin: 12px 0 0; font-weight: 600; }
 .gh-state.ok { color: var(--accent); }
 .set-buttons .btn:disabled { opacity: .55; }
+
+/* ---------- Bereiche Songs | Konzerte */
+body:not([data-area="konzerte"]) .only-konzerte, body[data-area="konzerte"] .only-songs { display: none !important; }
+.seg-area { margin-top: 0; flex: 0 1 auto; }
+.seg-area button { flex: 1 0 auto; padding: 4px 12px; font-weight: 600; overflow: visible; }
+/* Schmal: Der Umschalter steht anstelle des Titels neben dem Logo */
+@media (max-width: 700px) {
+  .bar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .seg-area { flex: 1 1 120px; min-width: 0; }
+  .seg-area button { padding: 4px 6px; }
+  .bar .seg-view { order: 5; flex: 1 1 100%; }
+  .bar .seg-view button { flex: 1 1 0; }
+}
+@media (max-width: 360px) { .bar .logo { display: none; } }
+
+/* ---------- Konzerte */
+.live {
+  display: inline-block; border: 1.5px solid var(--warn); color: var(--warn); border-radius: 6px; padding: 0 6px;
+  font-size: calc(12 * var(--fs)); font-weight: 800; letter-spacing: .08em; line-height: 1.5; vertical-align: 1px;
+}
+#konzerte-top > .searchwrap + .searchwrap { margin-top: 8px; }
+.kinput {
+  width: 100%; min-height: 52px; font-size: calc(19 * var(--fs)); padding: 10px 52px 10px 14px; border-radius: 12px;
+  border: 2px solid var(--line); background: var(--panel); outline: none; -webkit-appearance: none; appearance: none;
+}
+.kinput:focus { border-color: var(--accent); }
+.kinput::-webkit-search-cancel-button { display: none; }
+.ksugg {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 12; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden;
+}
+.ksugg button {
+  display: block; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-top: 1px solid var(--line);
+  background: transparent; text-align: left; font-size: calc(18 * var(--fs)); overflow-wrap: anywhere;
+}
+.ksugg button:first-child { border-top: 0; }
+.ksugg button:active { background: var(--accent-soft); }
+#k-filters { max-height: none; overflow: visible; padding-bottom: 6px; }
+.krange { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 520px; }
+.krange input {
+  flex: 1 1 7.6em; min-width: 0; width: 7.6em; min-height: 48px; font-size: calc(17 * var(--fs)); padding: 6px 8px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel); -webkit-appearance: none; appearance: none; text-align: left;
+}
+.ktri { display: flex; align-items: center; gap: 10px; }
+.ktri .flabel { flex: 0 0 34%; margin: 0; font-size: calc(17 * var(--fs)); color: var(--text); }
+.ktri .seg { flex: 1 1 auto; margin-top: 0; }
+.kright { text-align: right; grid-row: 1 / span 4; }
+.row.compact .kright { grid-row: 1; }
+.kprice { font-size: calc(16 * var(--fs)); margin-top: 2px; }
+.tags { grid-column: 1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tag { background: var(--accent-soft); color: var(--text); border-radius: 8px; padding: 1px 8px; font-size: calc(14 * var(--fs)); font-weight: 600; }
+.ksnip { font-style: italic; margin-top: 4px; }
+.kcard { display: flex; flex-direction: column; max-height: min(92vh, 100%); padding-bottom: 14px; overflow: hidden; }
+.kbody { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; min-height: 0; padding-bottom: 14px; }
+.kfacts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+.kfacts div { border: 1px solid var(--line); border-radius: 12px; padding: 8px 6px; text-align: center; color: var(--muted); font-size: calc(15 * var(--fs)); }
+.kfacts b { display: block; font-size: calc(18 * var(--fs)); }
+.kfacts .on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.knote { white-space: pre-line; font-size: calc(19 * var(--fs)); overflow-wrap: anywhere; }
+.klinks { display: grid; gap: 6px; margin-top: 6px; }
+.klinks button {
+  min-height: 48px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg);
+  text-align: left; font-size: calc(17 * var(--fs)); overflow-wrap: anywhere;
+}
+.klinks button:active { background: var(--accent-soft); }
+.klinks b { font-variant-numeric: tabular-nums; }
+.kbuttons { display: flex; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.kbuttons .btn { flex: 1 1 0; min-height: 52px; }
+.khelp-more { width: 100%; margin-top: 16px; color: var(--accent); border-color: var(--accent); }
+#k-dir button { white-space: normal; line-height: 1.15; overflow: visible; }
