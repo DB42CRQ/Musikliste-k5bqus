@@ -167,10 +167,18 @@ def anzeige(s):
     return f"{v} {n}"
 
 
-def ref_suche(rows, artist="", place="", note="", von="", bis="", pvon=None, pbis=None, **ja):
+def ort_teile(ort):
+    """unabhängige Referenz: Stadt und Konzertort (Venue)"""
+    s, _, v = (t.strip() for t in ort.partition(","))
+    if s == "Landschaftspark Duisburg Nord": s, v = "Duisburg", "Landschaftspark Nord, " + v
+    if s == "Paderborn-Schloß Neuhaus": s, v = "Paderborn", "Schloß Neuhaus, " + v
+    return s, v
+
+
+def ref_suche(rows, artist="", place="", stadt="", note="", von="", bis="", pvon=None, pbis=None, **ja):
     def hit(q, *texte):
         return all(any(w in pidx(t) for t in texte) for w in pnorm(q).split())
-    return [r for r in rows if hit(artist, r["interpret"], anzeige(r["interpret"])) and hit(place, r["ort"]) and hit(note, r["bemerkung"])
+    return [r for r in rows if hit(artist, r["interpret"], anzeige(r["interpret"])) and hit(place, r["ort"]) and hit(stadt, ort_teile(r["ort"])[0]) and hit(note, r["bemerkung"])
             and (not von or r["datum"] >= von) and (not bis or r["datum"] <= bis) and (pvon is None or r["preis"] >= pvon) and (pbis is None or r["preis"] <= pbis)
             and all(r[k] == w for k, w in ja.items())]
 
@@ -244,6 +252,23 @@ async def test_ui(a, W, D):
                     if set(got) != set(nrs(ref_suche(rows, place=q))) or not got: fehl.append(q)
             await reset(pg)
             check("Suche: jeder Interpret (Vor-/Nachname in beiden Reihenfolgen, Wortteile) und jeder Ort wie in der Python-Referenz", not fehl, fehl[:5])
+            orte = sorted({r["ort"] for r in rows} | {"Landschaftspark Duisburg Nord, Kraftzentrale", "Paderborn-Schloß Neuhaus, Stadion", "Ahlen", "Esch-sur-Alzette (Luxemburg), Rockhal", "A, B, C"})
+            got = await pg.evaluate("l => l.map(o => window.__ml.K.splitOrt(o))", orte); bad = [(o, g) for o, g in zip(orte, got) if tuple(g) != ort_teile(o)]
+            check("Stadt und Konzertort: Trennung am ersten Komma, ohne Komma nur Stadt, Korrekturliste greift", not bad, bad[:3])
+            fehl = []; staedte = sorted({ort_teile(r["ort"])[0] for r in rows})
+            for s in staedte:
+                got = await pg.evaluate("(q) => { const K = window.__ml.K; K.S.city = q; K.refresh(true); return (%s)(); }" % ids, s)
+                if set(got) != set(nrs(ref_suche(rows, stadt=s))) or not got: fehl.append(s)
+            await reset(pg)
+            check(f"Filter Stadt: jede der {len(staedte)} Städte wie in der Python-Referenz", not fehl, fehl[:5])
+            await pg.fill("#k-city", "boc"); await pg.wait_for_timeout(150); vs = await pg.eval_on_selector_all("#k-city-sugg button", "e => e.map(x => x.textContent)")
+            await pg.click("#k-city-sugg button >> nth=0"); g = await treffer(pg); await pg.fill("#k-place", "e"); await pg.wait_for_timeout(150)
+            vo = await pg.eval_on_selector_all("#k-place-sugg button", "e => e.map(x => x.textContent)"); await pg.fill("#k-place", "zeche"); g2 = await treffer(pg); await pg.press("#k-place", "Enter")
+            check("Stadt „Bochum“ per Vorschlag; „Konzertort“ schlägt dann nur Orte von dort vor; beides zusammen filtert", vs == ["Bochum"] and set(g) == set(nrs(ref_suche(rows, stadt="bochum"))) and vo and all(v.startswith("Bochum") for v in vo)
+                  and g2 and set(g2) == set(nrs(ref_suche(rows, stadt="bochum", place="zeche"))) and len(g2) < len(g), [vs, vo, len(g), len(g2)])
+            await reset(pg); check("Reset leert auch die Stadt", await pg.input_value("#k-city") == "")
+            txt = await pg.evaluate("() => [...document.querySelectorAll('#k-list .row')].map(r => [+r.dataset.i, r.querySelector('.sub').textContent])")
+            ab = [t for t in txt if t[1] != " · ".join(x for x in ort_teile(rows[t[0]]["ort"]) if x)]; check("Trefferliste zeigt „Stadt · Konzertort“ in jeder Zeile", not ab, ab[:3])
             q1 = pnorm(um); q2 = pnorm(um.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue"))
             await pg.fill("#k-artist", q1); g1 = await treffer(pg); await pg.fill("#k-artist", q2); g2 = await treffer(pg)
             check("Suche: Umlaute egal (ö = o = oe)", g1 == g2 and g1, f"{q1} / {q2}: {len(g1)}")
@@ -286,19 +311,20 @@ async def test_ui(a, W, D):
             check("Leeres Ergebnis mit Hinweis auf vertauschtes von/bis", "„von“ ist größer als „bis“" in await pg.text_content("#k-empty") and await pg.is_visible("#k-empty"))
             await reset(pg)
             # Sortierung
-            key = {"interpret": lambda r: pnorm(re.sub(r"^The ", "", r["interpret"]).replace(",", " ")), "ort": lambda r: pnorm(r["ort"])}
+            key = {"interpret": lambda r: pnorm(re.sub(r"^The ", "", r["interpret"]).replace(",", " ")), "ort": lambda r: pnorm(ort_teile(r["ort"])[1] or r["ort"]), "stadt": lambda r: pnorm(ort_teile(r["ort"])[0])}
             by = {r["nr"]: r for r in rows}; ok = True; lbl = []
-            for s in ("interpret", "ort"):
+            wert = {"interpret": lambda r: r["interpret"], "ort": lambda r: r["ort"], "stadt": lambda r: ort_teile(r["ort"])[0]}
+            for s in ("interpret", "ort", "stadt"):
                 await pg.click(f'#k-sort button[data-value="{s}"]'); up = [by[x] for x in await treffer(pg)]
                 lbl.append(await pg.eval_on_selector_all("#k-dir button", "e => e.map(x => x.textContent + x.getAttribute('aria-pressed'))"))
                 await pg.click('#k-dir button[data-value="ab"]'); dn = [by[x] for x in await treffer(pg)]
                 # Reihenfolge prüfen: Anfangsbuchstaben auf-/absteigend, gleiche Werte zusammen, darin neueste zuerst
                 f = lambda l: [key[s](r)[:1] for r in l]
-                gruppen = [k for k, _ in __import__("itertools").groupby(r[s] for r in up)]
+                gruppen = [k for k, _ in __import__("itertools").groupby(wert[s](r) for r in up)]
                 ok &= f(up) == sorted(f(up)) and f(dn) == sorted(f(dn), reverse=True) and len(gruppen) == len(set(gruppen))
-                ok &= all(x["datum"] >= y["datum"] for x, y in zip(up, up[1:]) if x[s] == y[s])
+                ok &= all(x["datum"] >= y["datum"] for x, y in zip(up, up[1:]) if wert[s](x) == wert[s](y))
             await pg.click('#k-sort button[data-value="datum"]'); await pg.click('#k-dir button[data-value="auf"]'); g = await treffer(pg)
-            check("Sortierung Interpret (Nachname, ohne „The“), Ort, Datum, jeweils auf und ab", ok and [dat[x] for x in g] == ds, lbl)
+            check("Sortierung Interpret (Nachname, ohne „The“), Ort, Stadt, Datum, jeweils auf und ab", ok and [dat[x] for x in g] == ds, lbl)
             await reset(pg)
             # Preisanzeige
             txt = await pg.evaluate("() => [...document.querySelectorAll('#k-list .row')].map(r => [+r.dataset.i, r.querySelector('.kprice').textContent, r.querySelector('.kright').firstChild.textContent, [...r.querySelectorAll('.tag')].map(t => t.textContent).join()])")

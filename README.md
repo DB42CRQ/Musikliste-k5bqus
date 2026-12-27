@@ -93,3 +93,4 @@ Wo das Konzept offen war, gilt die einfachste robuste Wahl:
 29. **Namen der Konzerte:** „Nachname,Vorname“ wird als „Vorname Nachname“ gezeigt und nach Nachname sortiert; „Grey,JJ & Mofro“ wird „JJ Grey & Mofro“.
 30. **„Am selben Abend“** = gleiches Datum und gleicher Konzertort.
 31. **Jahresprüfung der Songliste:** erlaubt bis zum nächsten Kalenderjahr (vorher fest bis 2026).
+32. **Stadt und Konzertort:** In der CSV steht „Stadt, Konzertort“. Die App trennt am ersten Komma; ohne Komma ist alles die Stadt. Ausnahmen stehen in `ORT_KORREKTUR` in `site/konzerte.js`. `konzerte.json` behält den ungeteilten Text. Das Feld „Konzertort“ sucht weiter im ganzen Text.

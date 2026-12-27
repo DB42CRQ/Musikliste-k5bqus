@@ -17,7 +17,21 @@ window.Konzerte = function (h) {
   const fmtPrice = (p) => (p ? p.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €" : "–");
   const parsePrice = (s) => { const v = parseFloat(String(s).replace(/[€\s]/g, "").replace(",", ".")); return isNaN(v) ? null : v; };
 
-  let D = null, R = [], minDate = "", maxDate = "", places = [], artists = [];
+  // "Hagen, Stadthalle" -> Stadt "Hagen", Ort "Stadthalle". Ohne Komma ist alles die Stadt.
+  // Korrekturliste: Steht vor dem Komma nicht die reine Stadt, hier [Stadt, Zusatz zum Ort] eintragen.
+  const ORT_KORREKTUR = {
+    "Landschaftspark Duisburg Nord": ["Duisburg", "Landschaftspark Nord"],
+    "Paderborn-Schloß Neuhaus": ["Paderborn", "Schloß Neuhaus"],
+  };
+  function splitOrt(ort) {
+    const k = ort.indexOf(","), vorn = (k < 0 ? ort : ort.slice(0, k)).trim(), hinten = k < 0 ? "" : ort.slice(k + 1).trim();
+    if (!Object.prototype.hasOwnProperty.call(ORT_KORREKTUR, vorn)) return [vorn, hinten];
+    const [stadt, zusatz] = ORT_KORREKTUR[vorn];
+    return [stadt, hinten ? zusatz + ", " + hinten : zusatz];
+  }
+
+  let D = null, R = [], minDate = "", maxDate = "", cities = [], artists = [];
+  const uniq = (list) => Array.from(new Set(list));
   function valid(d, version) {
     return !!d && Array.isArray(d.rows) && d.rows.length > 0 && d.zeilen === d.rows.length && (!version || d.version === version) &&
       d.rows.every((r) => typeof r.interpret === "string" && typeof r.ort === "string" && typeof r.datum === "string");
@@ -25,24 +39,21 @@ window.Konzerte = function (h) {
   function activate(d) {
     D = d;
     R = d.rows.map((r, i) => {
-      const name = displayName(r.interpret), both = r.interpret + " " + name;
-      return { i, r, name, key: stripThe(r.interpret), nA: normIdx(both), sA: strictNorm(both),
+      const name = displayName(r.interpret), both = r.interpret + " " + name, [stadt, venue] = splitOrt(r.ort);
+      return { i, r, name, stadt, venue, key: stripThe(r.interpret), nC: normIdx(stadt), sC: strictNorm(stadt), nA: normIdx(both), sA: strictNorm(both),
         nO: normIdx(r.ort), sO: strictNorm(r.ort), nB: normIdx(r.bemerkung || ""), sB: strictNorm(r.bemerkung || "") };
     });
     const dates = d.rows.map((r) => r.datum).filter(Boolean).sort();
     minDate = dates[0] || ""; maxDate = dates[dates.length - 1] || "";
-    // Vorschlaege: Interpreten nach Nachname; Orte: Staedte mit mehreren Spielorten zuerst als Stadt, dann alle Orte
-    const uniq = (list) => Array.from(new Set(list));
+    // Vorschlaege: Interpreten nach Nachname, Staedte nach Alphabet; Konzertorte siehe suggestions()
     artists = uniq(R.slice().sort((a, b) => collator.compare(a.key, b.key)).map((x) => x.name));
-    const orte = uniq(d.rows.map((r) => r.ort)).sort(collator.compare);
-    const city = (o) => o.split(",")[0].trim();
-    places = uniq(orte.map(city).filter((c, k, all) => all.indexOf(c) !== k).concat(orte)).sort(collator.compare);
+    cities = uniq(R.map((x) => x.stadt)).sort(collator.compare);
     $("k-stand").textContent = "Liste vom " + (d.stand || "?") + " · " + fmt(d.rows.length) + " Konzerte";
   }
 
   // ------------------------------------------------------------------ Zustand
-  const DEFAULT = { artist: "", place: "", note: "", from: "", to: "", pfrom: "", pto: "", openair: "", thomas: "", tina: "", sort: "datum", desc: true };
-  const TEXT = { artist: "k-artist", place: "k-place", note: "k-note", pfrom: "k-pfrom", pto: "k-pto" };
+  const DEFAULT = { artist: "", place: "", city: "", note: "", from: "", to: "", pfrom: "", pto: "", openair: "", thomas: "", tina: "", sort: "datum", desc: true };
+  const TEXT = { artist: "k-artist", place: "k-place", city: "k-city", note: "k-note", pfrom: "k-pfrom", pto: "k-pto" };
   let S = Object.assign({}, DEFAULT), scroll = 0;
   try { Object.assign(S, JSON.parse(sessionStorage.getItem(LS_STATE) || "{}")); } catch (e) { /* egal */ }
   const filterCount = () => (S.note.trim() ? 1 : 0) + (S.from || S.to ? 1 : 0) + (S.pfrom || S.pto ? 1 : 0) +
@@ -58,10 +69,11 @@ window.Konzerte = function (h) {
   const CMP = {
     datum: (a, b) => (a.r.datum < b.r.datum ? -1 : a.r.datum > b.r.datum ? 1 : 0),
     interpret: (a, b) => collator.compare(a.key, b.key),
-    ort: (a, b) => collator.compare(a.r.ort, b.r.ort),
+    stadt: (a, b) => collator.compare(a.stadt, b.stadt),
+    ort: (a, b) => collator.compare(a.venue || a.stadt, b.venue || b.stadt) || collator.compare(a.stadt, b.stadt),
   };
   function search() {
-    const tA = textTest(S.artist, "nA", "sA"), tO = textTest(S.place, "nO", "sO"), tB = textTest(S.note, "nB", "sB");
+    const tA = textTest(S.artist, "nA", "sA"), tO = textTest(S.place, "nO", "sO"), tC = textTest(S.city, "nC", "sC"), tB = textTest(S.note, "nB", "sB");
     const p0 = parsePrice(S.pfrom), p1 = parsePrice(S.pto);
     const yn = (k, r) => !S[k] || r[k] === (S[k] === "ja");
     const res = R.filter((x) => {
@@ -69,7 +81,7 @@ window.Konzerte = function (h) {
       if ((S.from || S.to) && !r.datum) return false;
       if ((S.from && r.datum < S.from) || (S.to && r.datum > S.to)) return false;
       if ((p0 !== null && r.preis < p0) || (p1 !== null && r.preis > p1)) return false;
-      return yn("openair", r) && yn("thomas", r) && yn("tina", r) && tA(x) && tO(x) && tB(x);
+      return yn("openair", r) && yn("thomas", r) && yn("tina", r) && tA(x) && tO(x) && tC(x) && tB(x);
     });
     const cmp = CMP[S.sort], dir = S.desc ? -1 : 1;
     // Konzerte ohne Datum stehen beim Sortieren nach Datum immer am Ende; bei Gleichstand: neueste zuerst
@@ -86,16 +98,16 @@ window.Konzerte = function (h) {
     const line = text.split("\n").find((l) => w.some((t) => normIdx(l).includes(t))) || text.split("\n")[0];
     return '<div class="sub ksnip">' + highlight(line, w) + "</div>";
   }
-  function row(x, wA, wO, wB) {
-    const r = x.r;
+  function row(x, wA, wO, wC, wB) {
+    const r = x.r, stadt = highlight(x.stadt, wC.concat(wO)), venue = highlight(x.venue, wO);
     const right = '<div class="yr kright">' + (r.datum ? fmtDate(r.datum) : "–");
     if (h.SET.density === "kompakt") {
       return '<div class="row compact" role="listitem" data-i="' + x.i + '"><div class="song">' + highlight(x.name, wA) +
-        ' <span class="inl">· ' + highlight(r.ort, wO) + "</span></div>" + right + "</div></div>";
+        ' <span class="inl">· ' + stadt + (venue ? ", " + venue : "") + "</span></div>" + right + "</div></div>";
     }
     const t = tags(r);
     return '<div class="row krow" role="listitem" data-i="' + x.i + '"><div class="song">' + highlight(x.name, wA) + '</div><div class="sub">' +
-      highlight(r.ort, wO) + "</div>" + (t ? '<div class="tags">' + t + "</div>" : "") + snippet(r.bemerkung, wB) +
+      '<span class="kcity">' + stadt + "</span>" + (venue ? " · " + venue : "") + "</div>" + (t ? '<div class="tags">' + t + "</div>" : "") + snippet(r.bemerkung, wB) +
       right + '<div class="kprice">' + fmtPrice(r.preis) + "</div></div></div>";
   }
   function sync() {
@@ -122,8 +134,8 @@ window.Konzerte = function (h) {
     try { sessionStorage.setItem(LS_STATE, JSON.stringify(S)); } catch (e) { /* egal */ }
     sync();
     if (!D || !h.isActive()) return;
-    const res = search(), wA = words(S.artist), wO = words(S.place), wB = words(S.note);
-    $("k-list").innerHTML = res.map((x) => row(x, wA, wO, wB)).join("");
+    const res = search(), wA = words(S.artist), wO = words(S.place), wC = words(S.city), wB = words(S.note);
+    $("k-list").innerHTML = res.map((x) => row(x, wA, wO, wC, wB)).join("");
     $("k-count").textContent = res.length === R.length ? fmt(R.length) + " gesamt" : fmt(res.length) + " Treffer";
     $("k-empty").hidden = res.length > 0;
     if (!res.length) {
@@ -134,12 +146,18 @@ window.Konzerte = function (h) {
     if (!keepScroll) window.scrollTo({ top: 0, behavior: "instant" });
   }
 
-  // ------------------------------------------------------------------ Vorschlaege unter Interpret und Ort
+  // ------------------------------------------------------------------ Vorschlaege unter Interpret, Konzertort und Stadt
+  function suggestions(key) {
+    if (key === "artist") return artists;
+    if (key === "city") return cities;
+    const t = textTest(S.city, "nC", "sC");   // ist eine Stadt eingegeben, nur Konzertorte von dort
+    return uniq(R.filter(t).map((x) => x.r.ort)).sort(collator.compare);
+  }
   function showSuggest(key) {
-    const box = $(TEXT[key] + "-sugg"), w = words(S[key]), src = key === "artist" ? artists : places;
+    const box = $(TEXT[key] + "-sugg"), w = words(S[key]);
     let hits = [];
     if (w.length) {
-      const all = src.filter((v) => { const n = normIdx(v); return w.every((t) => n.includes(t)); });
+      const all = suggestions(key).filter((v) => { const n = normIdx(v); return w.every((t) => n.includes(t)); });
       const starts = (v) => normIdx(v).split(" ").some((t) => t.startsWith(w[0]));
       hits = all.filter(starts).concat(all.filter((v) => !starts(v))).slice(0, 5);
       if (hits.length === 1 && norm(hits[0]) === norm(S[key])) hits = [];
@@ -147,7 +165,8 @@ window.Konzerte = function (h) {
     box.innerHTML = hits.map((v) => '<button type="button">' + highlight(v, w) + "</button>").join("");
     box.hidden = !hits.length;
   }
-  function hideSuggest() { for (const k of ["artist", "place"]) $(TEXT[k] + "-sugg").hidden = true; }
+  const SUGG = ["artist", "place", "city"];
+  function hideSuggest() { for (const k of SUGG) $(TEXT[k] + "-sugg").hidden = true; }
 
   // ------------------------------------------------------------------ Detailkarte
   let stack = [];   // Weg durch "Am selben Abend" / "Weitere Konzerte", fuer "Zurueck"
@@ -163,12 +182,12 @@ window.Konzerte = function (h) {
     const val = (label, v) => '<div class="d-label">' + label + '</div><div class="d-val">' + v + "</div>";
     const yn = (b) => (b ? "ja" : "nein");
     $("k-d-name").textContent = x.name;
-    $("k-d-body").innerHTML = val("Datum", fmtDate(r.datum)) + val("Konzertort", esc(r.ort) || "–") + val("Ticketpreis", fmtPrice(r.preis)) +
+    $("k-d-body").innerHTML = val("Datum", fmtDate(r.datum)) + val("Stadt", esc(x.stadt) || "–") + (x.venue ? val("Konzertort", esc(x.venue)) : "") + val("Ticketpreis", fmtPrice(r.preis)) +
       '<div class="kfacts">' + [["Open Air", r.openair], ["mit Thomas", r.thomas], ["mit Tina", r.tina]].map(([l, b]) =>
         '<div class="' + (b ? "on" : "") + '"><span>' + l + "</span><b>" + yn(b) + "</b></div>").join("") + "</div>" +
       (r.bemerkung ? '<div class="d-label">Bemerkung</div><div class="knote">' + esc(r.bemerkung) + "</div>" : "") +
       linkList("Am selben Abend", sameEvening(x), (y) => esc(y.name)) +
-      linkList("Weitere Konzerte dieses Interpreten", sameArtist(x), (y) => "<b>" + fmtDate(y.r.datum) + "</b> " + esc(y.r.ort));
+      linkList("Weitere Konzerte dieses Interpreten", sameArtist(x), (y) => "<b>" + fmtDate(y.r.datum) + "</b> " + esc(y.stadt + (y.venue ? ", " + y.venue : "")));
     $("k-d-back").hidden = stack.length < 2;
     $("k-d-body").scrollTop = 0;
   }
@@ -242,7 +261,7 @@ window.Konzerte = function (h) {
   function wire() {
     let deb = 0;
     for (const k in TEXT) {
-      const el = $(TEXT[k]), sugg = k === "artist" || k === "place";
+      const el = $(TEXT[k]), sugg = SUGG.includes(k);
       el.addEventListener("input", () => {
         S[k] = el.value;
         if (sugg) showSuggest(k);
@@ -293,7 +312,7 @@ window.Konzerte = function (h) {
   }
 
   return {
-    wire, start, refresh, checkUpdate, closeDetail, displayName,
+    wire, start, refresh, checkUpdate, closeDetail, displayName, splitOrt,
     enter() { refresh(true); window.scrollTo({ top: scroll, behavior: "instant" }); },
     leave() { scroll = window.scrollY; hideSuggest(); closeDetail(); },
     filtersOpen: () => !$("k-filters").hidden,

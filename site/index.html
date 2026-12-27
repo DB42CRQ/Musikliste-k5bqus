@@ -110,10 +110,17 @@
       <button type="button" class="qclear" data-kclear="artist" aria-label="Interpret löschen" hidden>✕</button>
       <div id="k-artist-sugg" class="ksugg" hidden></div>
     </div>
-    <div class="searchwrap">
-      <input id="k-place" class="kinput" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Konzertort" aria-label="Konzertort">
-      <button type="button" class="qclear" data-kclear="place" aria-label="Konzertort löschen" hidden>✕</button>
-      <div id="k-place-sugg" class="ksugg" hidden></div>
+    <div class="kpair">
+      <div class="searchwrap">
+        <input id="k-place" class="kinput" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Konzertort" aria-label="Konzertort">
+        <button type="button" class="qclear" data-kclear="place" aria-label="Konzertort löschen" hidden>✕</button>
+        <div id="k-place-sugg" class="ksugg" hidden></div>
+      </div>
+      <div class="searchwrap">
+        <input id="k-city" class="kinput" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Stadt" aria-label="Stadt">
+        <button type="button" class="qclear" data-kclear="city" aria-label="Stadt löschen" hidden>✕</button>
+        <div id="k-city-sugg" class="ksugg" hidden></div>
+      </div>
     </div>
     <div class="tools">
       <button type="button" id="k-filterbtn" class="btn" aria-expanded="false" aria-controls="k-filters">Filter <span id="k-fcount"></span></button>
@@ -127,6 +134,7 @@
         <button type="button" data-value="datum" aria-pressed="true">Datum</button>
         <button type="button" data-value="interpret" aria-pressed="false">Interpret</button>
         <button type="button" data-value="ort" aria-pressed="false">Ort</button>
+        <button type="button" data-value="stadt" aria-pressed="false">Stadt</button>
       </div>
       <div class="seg" id="k-dir" role="group" aria-label="Richtung">
         <button type="button" data-value="ab" aria-pressed="true">Neueste zuerst</button>
@@ -422,10 +430,10 @@
       <summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg><span class="acc-title">Konzerte suchen</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></summary>
       <div class="acc-body">
         <p>Oben links wechselst du zwischen <b>Songs</b> und <b>Konzerte</b>. Die App merkt sich, wo du zuletzt warst.</p>
-        <p>Tipp bei <b>Interpret</b> oder <b>Konzertort</b> etwas ein, zum Beispiel <b>hornsby</b> oder <b>zeche</b>. Ein Teil des Namens reicht. Die Treffer kommen sofort.</p>
+        <p>Tipp bei <b>Interpret</b>, <b>Konzertort</b> oder <b>Stadt</b> etwas ein, zum Beispiel <b>hornsby</b>, <b>zeche</b> oder <b>bochum</b>. Ein Teil des Namens reicht. Die Treffer kommen sofort.</p>
         <p>Unter dem Feld erscheinen Vorschläge. Antippen übernimmt sie.</p>
         <p>Vor- und Nachname gehen in jeder Reihenfolge, Umlaute und Groß- oder Kleinschreibung sind egal.</p>
-        <p>Füllst du beide Felder aus, müssen beide passen.</p>
+        <p>Füllst du mehrere Felder aus, muss alles passen. Steht eine Stadt drin, schlägt <b>Konzertort</b> nur Orte von dort vor.</p>
       </div>
     </details>
     <details class="acc">
@@ -440,14 +448,14 @@
     <details class="acc">
       <summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4 3 8h3v12h2V8h3zm10 16 4-4h-3V4h-2v12h-3z"/></svg><span class="acc-title">Sortieren</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></summary>
       <div class="acc-body">
-        <p>Unter <b>Filter</b> ganz oben: nach <b>Datum</b>, <b>Interpret</b> (Nachname) oder <b>Ort</b>. Darunter stellst du die Richtung um.</p>
+        <p>Unter <b>Filter</b> ganz oben: nach <b>Datum</b>, <b>Interpret</b> (Nachname), <b>Ort</b> (zum Beispiel die Halle) oder <b>Stadt</b>. Darunter stellst du die Richtung um.</p>
         <p>Am Anfang stehen die neuesten Konzerte oben.</p>
       </div>
     </details>
     <details class="acc">
       <summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h16v16H4zm3 4v2h10V8zm0 5v2h7v-2z"/></svg><span class="acc-title">Alles zu einem Konzert</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></summary>
       <div class="acc-body">
-        <p>Tipp auf ein Konzert: Du siehst Datum, Ort, Preis und die ganze Bemerkung.</p>
+        <p>Tipp auf ein Konzert: Du siehst Datum, Stadt, Konzertort, Preis und die ganze Bemerkung.</p>
         <ul><li><b>Am selben Abend:</b> wer dort noch gespielt hat</li><li><b>Weitere Konzerte dieses Interpreten:</b> alle anderen Termine</li></ul>
         <p>Beides kannst du antippen. <b>‹ Zurück</b> führt wieder zum Konzert davor.</p>
       </div>

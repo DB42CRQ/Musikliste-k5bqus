@@ -353,7 +353,10 @@ body:not([data-area="konzerte"]) .only-konzerte, body[data-area="konzerte"] .onl
   display: inline-block; border: 1.5px solid var(--warn); color: var(--warn); border-radius: 6px; padding: 0 6px;
   font-size: calc(12 * var(--fs)); font-weight: 800; letter-spacing: .08em; line-height: 1.5; vertical-align: 1px;
 }
-#konzerte-top > .searchwrap + .searchwrap { margin-top: 8px; }
+/* Konzertort und Stadt nebeneinander, wenn die Schrift es zulaesst; Vorschlaege so breit wie beide Felder */
+.kpair { display: grid; gap: 8px; margin-top: 8px; }
+.kpair > * { min-width: 0; }
+.kcity { font-weight: 600; color: var(--text); }
 .kinput {
   width: 100%; min-height: 52px; font-size: calc(19 * var(--fs)); padding: 10px 52px 10px 14px; border-radius: 12px;
   border: 2px solid var(--line); background: var(--panel); outline: none; -webkit-appearance: none; appearance: none;
@@ -404,3 +407,15 @@ body:not([data-area="konzerte"]) .only-konzerte, body[data-area="konzerte"] .onl
 .khelp-more { width: 100%; margin-top: 16px; color: var(--accent); border-color: var(--accent); }
 #k-dir button { white-space: normal; line-height: 1.15; overflow: visible; }
 .seg-view { margin: 0 0 8px; max-width: 520px; }
+@media (min-width: 370px) {
+  :root:not([data-font="gross"]):not([data-font="sehrgross"]) .kpair { grid-template-columns: 1fr 1fr; }
+  :root:not([data-font="gross"]):not([data-font="sehrgross"]) #k-place-sugg { right: calc(-100% - 8px); }
+  :root:not([data-font="gross"]):not([data-font="sehrgross"]) #k-city-sugg { left: calc(-100% - 8px); }
+}
+@media (min-width: 520px) {
+  :root .kpair { grid-template-columns: 1fr 1fr; }
+  :root #k-place-sugg { right: calc(-100% - 8px); }
+  :root #k-city-sugg { left: calc(-100% - 8px); }
+}
+#k-sort { flex-wrap: wrap; }
+#k-sort button { flex: 1 0 auto; padding: 4px 8px; }

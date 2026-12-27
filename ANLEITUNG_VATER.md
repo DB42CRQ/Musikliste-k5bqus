@@ -23,7 +23,7 @@
 ## Konzerte
 
 - Ganz oben auf **Konzerte** tippen. Mit **Songs** geht es zurück. Die App merkt sich, wo du zuletzt warst.
-- **Interpret** oder **Konzertort** eintippen, ein Teil des Namens reicht. Beides zusammen geht auch.
+- **Interpret**, **Konzertort** (zum Beispiel die Halle) oder **Stadt** eintippen, ein Teil des Namens reicht. Alles zusammen geht auch.
 - **Filter:** Datum, Ticketpreis, Open Air, mit Thomas, mit Tina, Text in der Bemerkung. Hier stellst du auch die Sortierung um.
 - **Konzert antippen:** zeigt alles, dazu wer **am selben Abend** gespielt hat und **weitere Konzerte** des Interpreten.
 - Ein Strich **–** beim Preis heißt: kein Preis bekannt.
